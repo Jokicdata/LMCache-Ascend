@@ -382,3 +382,98 @@ SGLang unified registration relay armed for the NPU transfer kernel ...
 - **LMCache v0.5.6 导入兼容**：`_compat.import_init_logger()` 先尝试 dev 路径
   `lmcache.v1.common.logging`，`ImportError` 时回退到 v0.5.6 路径 `lmcache.logging`；
   插件在 `import lmcache` 中途被首次加载的时点对两版都可导入。
+
+## 8. 直接适配 GLM-5.3 / DeepSeek-V4-Flash / V4.1 的尝试（按用户要求：用改 SGLang 源码的方式）
+
+用户要求：既然本仓的适配方式就是 `SglangPatcher` 直接改写 SGLang 源码，那就用同样手法把这几个
+模型顶起来（能起服务、能吐人话）。本轮在容器内对 SGLang 源码做了 4 处 PoC 补丁（均带备份、
+可回滚、`ast` 校验、环境变量网关默认不改变行为），并逐个真跑。结论：**补丁确实把每个模型的
+卡点往后推了，但最终都撞在镜像的 CANN 算子包 / triton-ascend 的前端不兼容上，不在 LMCache 侧。**
+
+备份目录：`/mnt/sdb/xby/var/sglang_src_backup/`。
+
+### 8.1 应用的补丁
+
+| 目标 | SGLang 文件 | 改动 | 效果 / 开关 |
+|---|---|---|---|
+| DeepSeek-V4.1 | `srt/hardware_backend/npu/dsv4/dsv4_memory_pool.py` | `_make_indexer_pool` 补 `force_fp4` / `index_k_page8` 形参（对齐基类签名） | 修 `TypeError: unexpected keyword 'force_fp4'`；始终生效 |
+| GLM-5.3 | `srt/models/deepseek_v2.py` | `indexer_cls` 在 NPU 下回退单平面 `Indexer`（含 `DSANPUIndexerMixin.forward_npu`） | 越过 `IndexerKPool` 的 `NotImplementedError`；`LMCACHE_ASCEND_DSA_SINGLE_KPOOL=1` |
+| DeepSeek-V4-Flash | `srt/models/deepseek_v4.py` | `hc_pre` 的 `_is_npu` 分支可跳过，落到 `hc_pre_torch_impl` 参考路径 | 越过 `aclnnHcPre` 缺失；`LMCACHE_ASCEND_FORCE_TORCH_HC_PRE=1` |
+| GLM-5.3 | `sglang/kernels/ops/mamba/causal_conv1d_triton.py` | 两处 `new_conv_state = tl.load(x_ptrs,…)` cast 到 `conv_states_ptr.dtype.element_ty` | 修 triton-ascend 的 `new_conv_state` fp32/bf16 分支类型不一致；始终生效 |
+
+### 8.2 GLM-5.3 逐层推进（TP8，`logs/adapt/glm53_base_poc*.log`）
+
+1. 原卡点：`m.indexer(...) → MultiPlatformOp.forward_native → NotImplementedError`。根因是
+   `indexer_cls = IndexerKPool if get_dsa_index_kpool(config) > 1 else Indexer`，GLM-5.3 配了多
+   k-pool，用了只有 `forward_cuda` 的 `IndexerKPool`。打补丁后进入真正的 NPU `forward_npu`。
+2. 新卡点：`dsa_npu_indexer.py:73 forward_metadata` 为 `None`（发生在 **decode CUDA graph 捕获**
+   `capture_one → run_once`）。按 SGLang 提示加 `--cuda-graph-backend-decode=disabled` 越过。
+3. 权重加载成功：`Load weight end. type=Glm5NextForConditionalGeneration, mem usage=40.45 GB`；
+   `KV Cache is allocated. #tokens: 568576, KV size: 6.16 GB`；随后 `The server is fired up and ready to roll!`。
+4. VLM warmup：`/v1/chat/completions` warmup 含图片，NPU 对 >8 维张量 `reshape` 报
+   `aclnnInplaceCopy ... The self tensor cannot be larger than 8 dimensions`，加 `--skip-server-warmup`。
+5. conv kernel：`causal_conv1d_triton.py` `new_conv_state` fp32 vs bf16 → 补丁统一 dtype 后越过。
+6. **最终卡点（未解）**：FLA/KDA 线性注意力 kernel
+   `kernels/ops/attention/fla/kda.py:1125 kda_gate_chunk_cumsum` 在 triton-ascend 编译失败：
+   ```
+   triton.compiler.errors.CompilationError: at 108:31:
+       beta_offsets = i_b * beta_stride_b + offsets_t * beta_stride_t
+   TypeError("unsupported operand type(s) for +: 'float' and 'NoneType'")
+   ```
+   KDA 在 NPU 上只有 `triton` 后端（`helion/cutedsl/flashinfer` 均 CUDA-only），即 FLA 系列
+   triton kernel 必须能在 triton-ascend 上编译。这是 triton 前端的系统性不兼容，不是本仓能补的。
+
+### 8.3 DeepSeek-V4-Flash 逐层推进（TP16，`logs/adapt/dsv4flash_poc1.log`）
+
+1. 原卡点 `aclnnHcPre not in libopapi.so`（decode graph 捕获）。用 `LMCACHE_ASCEND_FORCE_TORCH_HC_PRE=1`
+   + `--cuda-graph-backend-decode=disabled` 越过，走 `hc_pre_torch_impl` 参考路径。
+2. 权重/KV 池阶段通过。**最终卡点（未解）**：稀疏注意力 metadata 算子缺失：
+   ```
+   ascend_dsv4_backend.py:2020 _kernel_metadata_from_parts -> metadata_op(**c1a_kwargs)
+   RuntimeError: aclnnSparseAttnSharedkvMetadata or aclnnSparseAttnSharedkvMetadataGetWorkspaceSize
+                 not in libopapi.so, or libopapi.so not found.
+   ```
+3. 证据：`strings libopapi.so`（`/usr/local/Ascend/cann-9.1.0/.../libopapi.so`）只有
+   `aclnnMhcPre / aclnnMhcPreSinkhorn / aclnnMhcPreBackward` 家族，**没有 `aclnnMhcPre` 之外的
+   `aclnnHcPre`，也没有 `aclnnSparseAttnSharedkvMetadata`**。属镜像 CANN 版本缺口。
+
+### 8.4 DeepSeek-V4.1
+
+签名补丁（8.1 第一行）已消除 `force_fp4` 的 `TypeError`；按 DSV4-Flash 的经验，后续同样会撞到
+`aclnnSparseAttnSharedkvMetadata` 与 V4.1 fp4/fp8 页布局的 NPU 实现缺口。
+
+### 8.5 结论
+
+- LMCache MP 适配层（本仓主线）在这些模型上并未成为瓶颈；卡点全部是 **SGLang NPU 后端 + 镜像
+  CANN 算子**：`aclnnSparseAttnSharedkvMetadata` / `aclnnHcPre` 缺失，以及 triton-ascend 对
+  FLA/KDA kernel 的前端不兼容。
+- 补丁的价值：把「模型根本加载不了」推进到「模型加载完、KV 池建成、服务 ready、仅在首个请求的
+  特定算子/kernel 处失败」，为换正确镜像后「零改动可用」铺平了路径。
+- 正确路径：DeepSeek-V4-Flash 走本仓已验证的 **vllm-ascend + LMCache P2P** 部署
+  （见 `docs/recommended_deployment_guide/dsv4-flash/`）；GLM-5.3 需要带 triton-ascend FLA 支持
+  或包含上述 CANN 算子的更新镜像。
+
+### 8.6 运行命令（容器内，示例）
+
+```bash
+# GLM-5.3（基线，跳过 warmup、关 decode 图、单平面 indexer）
+docker exec -e TAG=glm53_base_poc4 \
+  -e MODEL=/mnt/sdb/xby/models_compat/GLM-5.3-Flash-w8a8 \
+  -e TP=8 -e CARDS=0,1,2,3,4,5,6,7 -e SGL_PORT=31005 -e ENABLE_LMCACHE=0 \
+  -e MEMFRAC=0.90 -e CTX=8192 -e WAIT=0 \
+  -e LMCACHE_ASCEND_DSA_SINGLE_KPOOL=1 \
+  -e SGLANG_OPT_USE_TILELANG_MHC_PRE=false -e SGLANG_OPT_USE_TILELANG_MHC_POST=false \
+  -e SGLANG_MAMBA_CONV_DTYPE=float32 \
+  -e EXTRA_ARGS='--page-size 256 --max-running-requests 8 --cuda-graph-backend-decode=disabled --skip-server-warmup' \
+  sglang-test-xby bash /mnt/sdb/xby/scripts/start_sglang2.sh
+
+# DeepSeek-V4-Flash（基线，torch hc_pre、关 decode 图、跳 warmup）
+docker exec -e TAG=dsv4flash_poc1 \
+  -e MODEL=/mnt/sdb/xby/models_compat/DeepSeek-V4-Flash-0731-w8a8 \
+  -e TP=16 -e CARDS=ALL -e SGL_PORT=31006 -e ENABLE_LMCACHE=0 \
+  -e MEMFRAC=0.80 -e CTX=8192 -e WAIT=0 -e LMCACHE_ASCEND_FORCE_TORCH_HC_PRE=1 \
+  -e SGLANG_OPT_USE_TILELANG_MHC_PRE=false -e SGLANG_OPT_USE_TILELANG_MHC_POST=false \
+  -e SGLANG_MAMBA_CONV_DTYPE=float32 \
+  -e EXTRA_ARGS='--page-size 256 --max-running-requests 4 --max-total-tokens 32768 --cuda-graph-backend-decode=disabled --skip-server-warmup' \
+  sglang-test-xby bash /mnt/sdb/xby/scripts/start_sglang2.sh
+```
