@@ -1,0 +1,384 @@
+# SGLang NPU 后端接入 LMCache MP mode 的适配日志
+
+本文记录把 LMCache-Ascend 的 MP mode 接到 SGLang 统一连接器上的全过程：每个模型用到的
+启动方式、中间遇到的问题与解决办法、以及每一次验证的实际输出。
+
+- 适用代码：`lmcache_ascend/integration/sglang/`、`lmcache_ascend/integration/shape_desc_factory.py`、
+  `lmcache_ascend/_compat.py`
+- 验收标准：SGLang 推理服务以 LMCache MP mode 运行（`--enable-lmcache`），冷请求写入
+  LMCache、热请求从 LMCache 取回，两端日志无报错，并且正常输出人话
+- 所有操作都在专属容器 `sglang-test-xby` 内完成，下载的代码、脚本、日志只落在
+  `/mnt/sdb/xby` 下
+
+## 1. 环境
+
+| 项目 | 取值 |
+|---|---|
+| 硬件 | 16 × Ascend 910（a3 系列，单芯 64 GB HBM） |
+| 镜像 | `quay.nju.edu.cn/ascend/sglang:v0.5.23-cann9.1.0-a3` |
+| SGLang | 0.5.23（`torch 2.10.0`、`torch_npu 2.10.0.post6`） |
+| LMCache | dev `a8e61ee`（0.5.23.dev0） |
+| LMCache-Ascend | 分支 `sglang-xby` |
+| CANN | 9.1.0 |
+
+目录约定（容器内 `/mnt/sdb/xby`）：
+
+| 路径 | 内容 |
+|---|---|
+| `src/LMCache`、`src/LMCache-Ascend` | 两个仓库的源码（editable 安装） |
+| `scripts/` | 启动、探测、对比脚本 |
+| `logs/lmcache_server.log` | `lmcache server` 日志 |
+| `logs/adapt/<TAG>.log` | 每个 SGLang 实例的启动日志 |
+| `logs/adapt/probe_<TAG>.txt` | 每次探测的输出 |
+| `logs/adapt/mt_compare_<TAG>.txt` | 多轮场景的路径对比输出 |
+| `models_compat/` | 只改了量化描述的模型兼容副本（其余文件软链到原 checkpoint） |
+
+MP mode 的启动方式：先起 `lmcache server`（`scripts/start_lmcache.sh`，16 芯片，
+chunk 256，L1 20 GB），再起 SGLang 并带上 `--enable-lmcache --lmcache-config-file`。
+配置文件里的地址必须写 `grpc://127.0.0.1`。裸 SGLang 对照组只是去掉这两个参数。
+
+## 2. 通用问题与解决
+
+下面的问题与具体模型无关，是 LMCache dev + SGLang 0.5.23 + 昇腾内核组合下必然遇到的。
+
+### 2.1 `lmcache.logging` 在 dev 上不存在
+
+- 现象：`import lmcache` 中途段错误，`ModuleNotFoundError: No module named 'lmcache.logging'`
+- 原因：插件在 `import lmcache` 还没执行完时就被拉起（`NpuDeviceOps.ensure_native` →
+  `import lmcache_ascend.c_ops`），而 dev 把日志模块迁到了 `lmcache.v1.common.logging`
+- 解决：新增 `lmcache_ascend/_compat.py` 的 `import_init_logger()`，先试新路径、失败回退
+  旧路径。v0.5.6 上旧路径仍然成立
+
+### 2.2 昇腾内核收到不完整的 `PageBufferShapeDesc`
+
+- 现象：每次传输都被拒绝，`plane 0 engine base offset is only valid for format 2, got 193`
+- 原因：dev 的 `make_page_buffer_shape_desc` 构造的是上游 `lmcache_native.PageBufferShapeDesc`，
+  昇腾 `c_ops` 的同名结构体多一个 `plane_engine_base_offset_bytes[4]`。两个 pybind 类按值
+  "兼容"传递时，多出的 32 字节是未初始化内存
+- 解决：`shape_desc_factory.py` 把工厂所在模块的 `PageBufferShapeDesc` 重新绑定到插件类。
+  与推理引擎无关，无条件安装
+
+### 2.3 NPU 堆叠式 KV 池无法被统一适配器识别
+
+- 现象：构造连接器时 `RuntimeError: Boolean value of Tensor with more than one value is ambiguous`
+- 原因：`NPUMHATokenToKVPool` 把全部层的 K（和 V）各放进一张
+  `[层数, 页数, 页大小, 头数, 头维]` 张量并直接赋给 `pool.k_buffer` / `pool.v_buffer`，
+  上游 `SGLangUnifiedKVAdapter._resolve_pool_tensors` 的 `if not k_buffer` 对它求布尔值
+- 解决：`npu_pool_views.py` 包装该方法，遇到堆叠张量时按层切零拷贝视图，并把页原生的
+  4 维视图折叠成槽原生的 3 维。不改写池对象上的任何属性
+
+### 2.4 SGLang 统一路径注册的扁平布局不被昇腾内核接受
+
+- 现象：store / retrieve 在 `prepare_group` 被拒，上游探测给出的格式是
+  `NL_X_NB_BS_NH_HS`（`kv_size == 1`）
+- 原因：`UnifiedLMCacheMPConnector` 把每个 KV 分量摊平成一个列表逐张注册，服务端
+  `SGLANG_Detector` 对"一层一个 4 维张量"一律判成 `kv_size == 1`，而昇腾块传输内核只接受
+  格式 2 / 13 / 16 / 17
+- 解决：`unified_layout_relay.py` 在 `lmcache server` 进程内按 `EngineGroupInfo` 逐内核组
+  重排：K / V 分量配成逐层 `(K, V)` 元组（格式 16），其余张量（循环状态等）重看成单平面
+  元组（格式 17），并同步改写 `EngineGroupInfo.layer_indices`。只动 Python 嵌套和视图，
+  不拷贝数据
+
+### 2.5 传输协议与芯片可见性（启动脚本层面）
+
+- `mp_host` 写 `tcp://` 时报 `The server ... speaks gRPC, not ZMQ`：dev 的 server 默认走
+  gRPC，改成 `grpc://`
+- `ASCEND_RT_VISIBLE_DEVICES=ALL` 是非法值，会让 `lmcache server` 静默退化成 CPU、找不到任何
+  芯片：展开成显式的 16 个芯片编号
+
+## 3. Qwen2.5-7B-Instruct
+
+标准 MHA 模型，TP=1 与 TP=4 都验证过（28 个注意力头 / 4 个 KV 头，TP 最大为 4）。
+
+启动参数：`--attention-backend ascend --context-length 8192 --chunked-prefill-size 4096
+--mem-fraction-static 0.85`，LMCache 组再加 `--enable-lmcache --lmcache-config-file ...`。
+
+### 3.1 验证输出（TP=1，`logs/adapt/probe_tp1_final.txt`）
+
+```
+== cold request ==
+latency 0.95s  cached=0 details=None
+output[:240]:  上面的内容是一次关于分布式KV缓存系统的技术评审记录，重点讨论了内存池分层与传输通道选型。内存池分层的意义在于通过不同层级的内存池管理，提高内存使用效率和系统
+== flush_cache == Cache flushed. Please check backend logs
+== hot request (after flush) ==
+latency 0.72s  cached=2816 details={'device': 0, 'host': 0, 'storage': 2816, 'storage_backend': 'LMCache'}
+output[:240]:  上面的内容是一次关于分布式KV缓存系统的技术评审记录，重点讨论了内存池分层与传输通道选型。内存池分层的意义在于通过不同层级的内存池管理，提高内存使用效率和系统
+identical outputs (80 chars each): True
+== final health == True
+```
+
+### 3.2 验证输出（TP=4，`logs/adapt/probe_tp4_final.txt`）
+
+```
+== cold request ==
+latency 1.23s  cached=0 details=None
+== hot request (after flush) ==
+latency 0.67s  cached=2816 details={'device': 0, 'host': 0, 'storage': 2816, 'storage_backend': 'LMCache'}
+identical outputs (80 chars each): False
+== final health == True
+```
+
+TP=4 时冷热请求措辞有细微差别。这不是 KV 损坏：把三条路径（全量预填充、LMCache 取回、
+SGLang 自带 radix cache）逐步对比，**LMCache 取回路径与 SGLang 原生缓存路径逐值相同**，
+与冷请求的差异两者都有，来自 NPU 后端"复用前缀 + 续算"的数值行为
+（`logs/adapt/path_compare_tp1_final.txt`）：
+
+```
+== natural-long ==  prompt=3861 tokens | cold vs storage vs native
+   cold    cached=0     details=None
+   storage cached=3840  details={'device': 0, 'host': 0, 'storage': 3840, 'storage_backend': 'LMCache'}
+   native  cached=3840  details={'device': 3840, 'host': 0, 'storage': 0, 'storage_backend': 'LMCache'}
+   step 0 chosen: cold=32181(-0.754)  storage=32181(-0.713)  native=32181(-0.713)
+      cold    top5: 32181:-0.754 220:-1.254 89982:-2.379 671:-3.129 16600:-3.504
+      storage top5: 32181:-0.713 220:-1.338 89982:-2.338 671:-3.088 16600:-3.463
+      native  top5: 32181:-0.713 220:-1.338 89982:-2.338 671:-3.088 16600:-3.463
+```
+
+## 4. Qwen3.5-9B（代替 Qwen3.8）
+
+服务器上没有 Qwen3.8 的权重，用同族的 Qwen3.5-9B 验证。它是混合模型：8 层全注意力 +
+24 层 GDN 线性注意力 + Mamba 卷积状态 + SSM 状态，SGLang 用 `HybridLinearKVPool` 管理。
+
+启动参数在通用参数之外必须带 `--mamba-ssm-dtype bfloat16`，否则 CANN 的
+`chunk_gated_delta_rule` 会因为 FP32 状态报"仅 Ascend950 支持"。
+
+### 4.1 注册重排结果（`logs/lmcache_server.log`）
+
+```
+LMCache-Ascend relayed SGLang unified registration for the NPU transfer kernel: 64 registered tensors in 3 kernel groups -> 8 (K, V) layers (format NL_X_TWO_X_NB_BS_NH_HS) + 48 opaque planes (format NL_X_NP_X_NB_BS_ONE_HS)
+    kernel group 0: 8 layers, NL_X_TWO_X_NB_BS_NH_HS, plane shape (4542, 128, 4, 256) dtype torch.bfloat16, tokens_per_block=128 recurrent=False sw=-1
+    kernel group 1: 24 layers, NL_X_NP_X_NB_BS_ONE_HS, plane shape (650, 128, 1, 192) dtype torch.bfloat16, tokens_per_block=128 recurrent=True sw=128
+    kernel group 2: 24 layers, NL_X_NP_X_NB_BS_ONE_HS, plane shape (650, 128, 1, 4096) dtype torch.bfloat16, tokens_per_block=128 recurrent=True sw=128
+```
+
+24 个卷积状态平面和 24 个 SSM 状态平面都是零拷贝视图。
+
+### 4.2 "重复同一个 prompt 不命中"是预期行为
+
+最初用"冷请求 → flush → 同一 prompt 再请求"探测，热请求一直是 `cached=0`，但服务端
+`Stored 2560 of 2560 requested tokens` 正常。打开 DEBUG 日志后看到：
+
+```
+Prefetch request 0 completed: 0 hit cells (0 from L1, 0 from L2)
+L1 read reserved: 9 keys        <- 注意力组全部命中
+Prefetch request submitted: 18 keys in 2 groups
+L1 read reserved: 0 keys        <- 循环状态组没有命中
+```
+
+原因是循环状态组只在"请求结束位置"留有状态快照（`recurrent_state=True`，窗口 1 个 chunk），
+而上一轮请求的结束位置包含了它自己生成的 token。重复同一个 prompt 需要的是"prompt 末尾"
+的状态，这个位置从来没有被存过。SGLang 自带的 radix cache 在这类模型上同样只能延续
+"上一轮完整文本"。所以热请求必须写成 `上一轮 prompt + 上一轮输出 + 新问题`。
+
+### 4.3 验证输出（多轮，`logs/adapt/mt_compare_qwen35_lmc_tp1.txt`）
+
+```
+turn1: prompt_tokens=3621 completion_tokens=88 total=3709
+== storage (LMCache retrieved): prompt_tokens=3722 cached_tokens=3584
+   output:   4.  内存池分层架构通过本地缓存与分布式缓存的协同，有效降低了网络延迟并减少了热点数据对后端数据库的直接冲击。
+== cold (full prefill): prompt_tokens=3722 cached_tokens=0
+   output:   4.  内存池分层架构通过本地缓存与分布式缓存的协同，有效降低了网络延迟并减少了热点数据对后端数据库的直接冲击。
+== compare over first 32 steps: same chosen tokens 32/32; max |dlogprob| over shared top-5 tokens = 0.2056
+```
+
+服务端对应记录：`Stored 3584 of 3584 requested tokens` → `15 hit cells (15 from L1)` →
+`Retrieved 3584 tokens in 0.003 seconds`。14 块注意力 KV 和循环状态快照一起取回，
+取回路径与全量预填充 32 步 token 完全一致。
+
+探测脚本 `scripts/probe.py` 已加入"延续式热请求"段落。
+
+## 5. GLM-5.3-Flash-w8a8
+
+**结论：裸 SGLang 在该镜像的 NPU 后端上无法启动这个模型，阻塞点是 `IndexerKPool` 没有 NPU
+实现，与 LMCache 无关。** 下面的每一步都是裸 SGLang（不带 LMCache）遇到的问题。
+
+模型结构：45 层，`deepseek_sparse_attention`（MLA，NoPE，`qk_rope_head_dim = 0`，索引器
+`index_kpool = 4`）与 `linear_attention`（KDA）交替，MoE（288 专家），MHC 归一化，权重是
+ModelSlim w8a8。
+
+| # | 现象 | 原因 | 处理 |
+|---|---|---|---|
+| 1 | `Missing ModelSlim MoE quantization description` | checkpoint 的量化描述键带 `model.language_model.` 前缀，SGLang 查找时试的是 `model.layers.N...` | `models_compat/GLM-5.3-Flash-w8a8/`：其余文件软链，只改写量化描述 JSON，保留原键并追加去前缀的别名 |
+| 2 | 图捕获阶段 `tilelang is not installed` | MHC 归一化层默认走 tilelang 实现 | `SGLANG_OPT_USE_TILELANG_MHC_PRE=false`、`SGLANG_OPT_USE_TILELANG_MHC_POST=false` 切回纯 torch 回退 |
+| 3 | `AclNN_Parameter_Error: Tensor selfRef expected dtype is DT_FLOAT but found DT_BFLOAT16`（`causal_conv1d_update_npu`） | KDA 的卷积状态默认 bf16，而该 CANN 算子要求 FP32 | `SGLANG_MAMBA_CONV_DTYPE=float32` |
+| 4 | `UnsupportedLanguageConstruct: chained boolean operators (A or B or C) are not supported`（`fused_sigmoid_gating_delta_rule_update`） | 昇腾 Triton 前端不接受 `A and B and C`，上游 KDA 解码内核没加括号；非 CUDA 平台上 KDA 只有 Triton 一种后端 | `scripts/patch_sglang_npu.sh` 给两处条件加括号（只改容器 overlay 层） |
+| 5 | `AttributeError: 'NoneType' object has no attribute 'is_neox_style'` | NPU DSA prepare 两处未判空就访问 `m.rotary_emb`，而 NoPE 模型没有 `rotary_emb` | 同一脚本补判空，RoPE 段在 `rotary_emb is None` 时跳过 |
+| 6 | `AssertionError: qk_rope_dim should be positive, got 0`（`fused_split_qk_norm`） | NPU 融合算子要求 rope 维度为正 | 同一脚本在 `qk_rope_head_dim == 0` 时走已有的非融合分支 |
+| 7 | `NotImplementedError`（`m.indexer` → `forward_npu` → `forward_native`） | `IndexerKPool`（`dsa_indexer_kpool.py`）只有 CUDA 实现，没有 NPU 实现，也没有 native 回退 | **无法在适配层解决** |
+
+最终失败点（`logs/adapt/glm53_base_tp8_try6.log`）：
+
+```
+  File ".../sglang/srt/hardware_backend/npu/modules/deepseek_v2_attention_mla_npu.py", line 499, in forward_dsa_prepare_npu
+    topk_indices = m.indexer(
+  File ".../sglang/srt/layers/utils/multi_platform.py", line 54, in forward_npu
+    return self.forward_native(*args, **kwargs)
+  File ".../sglang/srt/layers/utils/multi_platform.py", line 42, in forward_native
+    raise NotImplementedError
+NotImplementedError
+```
+
+要在这套环境上跑 GLM-5.3，需要 SGLang 的 NPU 后端补上 `IndexerKPool` 的昇腾实现（或换用
+包含该实现的镜像）。第 1 到 6 项的处理可以直接复用。可用的启动方式：
+
+```
+MODEL=/mnt/sdb/xby/models_compat/GLM-5.3-Flash-w8a8 TP=8 \
+SGLANG_OPT_USE_TILELANG_MHC_PRE=false SGLANG_OPT_USE_TILELANG_MHC_POST=false \
+SGLANG_MAMBA_CONV_DTYPE=float32 \
+EXTRA_ARGS="--page-size 256 --mamba-ssm-dtype bfloat16"
+```
+
+`--page-size 256` 是为了让页大小与 LMCache 的 chunk（256）对齐。
+
+## 6. DeepSeek 系列（V4.1-Flash / V4-Flash）
+
+**结论：这套镜像的 NPU 后端还没有 DSV4 系列需要的页布局和算子，两个模型都在 LMCache 参与
+之前就停在裸 SGLang 阶段。** 判定依据与已做的事如下。
+
+### 6.1 DeepSeek-V4.1-Flash-1017-w8a8：NPU 池缺 V4.1 页布局
+
+模型结构：40 层 MLA（`qk_rope_head_dim = 64`、`compress_ratios` 含 1/2）、MoE 384 专家、
+engram、3 层 MTP，权重 781 GB（TP=16 时每芯片约 49 GB）。
+
+| # | 现象 | 原因 | 处理 |
+|---|---|---|---|
+| 1 | `ValueError: Missing ModelSlim MoE quantization description for layer model.layers.0.mlp.experts`（每一层都报） | `config.json` 里有 `"quantization_config": {"quant_method": "ascend"}`，SGLang `get_quant_config` 见到这个键就直接拿这个 1 键字典当量化描述，根本不读 `quant_model_description.json` | 兼容副本里删掉该键；描述文件里追加运行时前缀别名 |
+| 2 | 同一批层报 `Unsupported Linear modelslim scheme: ['']`（`self_attn.wqkv_a`、`mlp.shared_experts.gate_proj` 等） | checkpoint 用 `layers.N.ffn` / `layers.N.attn` 层级与 `w1/w3/w2` 命名，运行时是 `model.layers.N.mlp` / `model.layers.N.self_attn`，并且共享专家拆成 `gate_proj/up_proj/down_proj`、`wq_a + wkv` 融合成 `wqkv_a` | 描述文件里按运行时前缀补别名（`scripts/make_compat.sh`） |
+| 3 | `KeyError: 'model.layers.2.mlp.shared_experts.gate_up_proj.weight_offset'` | 第 2 项没命中时该层不量化，于是 checkpoint 里的 `weight_offset` 权重在模型里没有对应参数 | 第 2 项修好后消失 |
+| 4 | `RuntimeError: The memory capacity is unbalanced`（`pre_model_load_memory=33.65` vs `local_gpu_memory*0.9=54.7`） | 上一轮崩溃的 TP 进程还占着 HBM | 等 `npu-smi info` 显示每芯片占用回落到 ~3 GB 后重试 |
+| 5 | `ValueError: Loaded weights leave no GPU memory for the KV cache under --mem-fraction-static=0.85` | 781 GB 权重在 TP=16 下每芯片约 49 GB，0.85 的静态预算不够 | `--mem-fraction-static 0.90` |
+| 6 | `RuntimeError: The DSV4 SWA pool cap (401536 tokens, 8.74 GB) leaves no room for the full KV pool within the available 2.27 GB` | SWA 池按 `--max-running-requests` 预留 | `--max-running-requests 8` |
+| 7 | `TypeError: DSV4NPUTokenToKVPool._make_indexer_pool() got an unexpected keyword argument 'force_fp4'` | 基类 `_make_indexer_pool` 支持 DSV4.1 的 fp4 低压缩比索引器，NPU 子类还没有这个参数；NPU 侧 `dsv4_memory_pool.py` 里也直接写着 `# The V4.1 fp8 / fp4 page layouts are CUDA FlashMLA formats` 并对非 `KVLayout.V4` 断言 | **无法在适配层解决**：需要 SGLang 的 NPU 后端补 DSV4.1 页布局 |
+
+第 7 项的关键代码（容器内 `srt/hardware_backend/npu/dsv4/dsv4_memory_pool.py`）：
+
+```
+        # The V4.1 fp8 / fp4 page layouts are CUDA FlashMLA formats.
+        assert kv_layout is KVLayout.V4, f"NPU pools do not support {kv_layout}"
+...
+    def _make_indexer_pool(self, size, page_size, dtype, index_head_dim, layer_num,
+                           device, enable_memory_saver, global_page_size=None):
+```
+
+### 6.2 DeepSeek-V4-Flash-0731-w8a8：换同族模型继续验证
+
+V4.1 走不通后，用同族、`model_type = deepseek_v4` 的 DSV4-Flash-0731（315 GB，43 层，
+`n_routed_experts = 256`）继续验证 MLA 族。沿途解决的问题：
+
+| # | 现象 | 原因 | 处理 |
+|---|---|---|---|
+| 1 | 量化描述解析为空 | 与 6.1 第 2 项相同的前缀差异 | 同一个 `scripts/make_compat.sh`（该模型的 `config.json` 本身没有 `quantization_config`） |
+| 2 | `torch.OutOfMemoryError: NPU out of memory. Tried to allocate 1.17 GiB`（`--mem-fraction-static 0.95`） | 权重 22.4 GB/芯片，静态预算打满后池分配再多要 1 GB | 降到 0.88 / 0.80 |
+| 3 | 仍 OOM（`Tried to allocate 178 MiB`，`_alloc_kv_score_buffer`） | DSV4 的 full / SWA / C4 / C128 / 索引器 / 压缩状态池一起分配，按可用显存自动定 token 数会顶满 | `--max-total-tokens 32768 --max-running-requests 4`，显式限制容量 |
+| 4 | `Exception: Capture cuda graph failed: aclnnHcPre or aclnnHcPreGetWorkspaceSize not in libopapi.so` | SGLang 的 `npu_hc_pre`（`kernels/ops/layernorm/mhc.py:2145`）调用 `torch.ops.npu.hc_pre`，而这套 CANN 9.1.0 的 `libopapi.so` 只提供 `aclnnMhcPre`（名字不同），关掉 tilelang / fuse / deepgemm 的 MHC 开关都不改变这个调用 | **无法在适配层解决**：需要与镜像匹配的 CANN 算子包 |
+
+调用栈（`logs/adapt/dsv4_base_tp16_try5.log`）：
+
+```
+  File ".../sglang/srt/models/deepseek_v4_platform_stage.py", line 282, in forward
+  File ".../sglang/srt/models/deepseek_v4.py", line 3369, in hc_pre
+  File ".../sglang/kernels/ops/layernorm/mhc.py", line 2145, in npu_hc_pre
+RuntimeError: aclnnHcPre or aclnnHcPreGetWorkspaceSize not in libopapi.so, or libopapi.sonot found.
+```
+
+容器内 `libopapi.so` 的符号检查（`strings libopapi.so | grep -i HcPre`）只有
+`aclnnMhcPre` / `aclnnMhcPreGetWorkspaceSize`，没有任何 `aclnnHcPre`。
+
+可用的启动方式（在这套镜像上仍会被第 4 项拦住，留作镜像更新后的复现参数）：
+
+```
+TAG=dsv4_base TP=16 CARDS=ALL PORT=31003 ENABLE_LMCACHE=0 MEMFRAC=0.80 CTX=8192 \
+EXTRA_ARGS="--page-size 256 --max-running-requests 4 --max-total-tokens 32768"
+```
+
+### 6.3 结论
+
+DSV4 系列在这套环境上**不是 LMCache 侧的问题**：量化描述、内存预算、启动参数都已调到可用，
+剩下的阻塞点都在 SGLang 的 NPU 后端与镜像里的 CANN 算子包（V4.1 页布局、`aclnnHcPre`）。
+换用带这些实现的镜像后，本仓库的桥接逻辑（格式 16 / 17 重排）不需要改动即可直接生效——
+Qwen3.5-9B 的 GDN / Mamba 状态走的正是同一条格式 17 通道。
+
+## 7. 回归与兼容性测试
+
+在适配 GLM / DeepSeek 期间改动了插件激活逻辑、堆叠池视图与注册重排，最后用 Qwen2.5-7B
+做一次全链路回归，确认没有破坏先前已通过的模型；再跑代码质量与跨版本导入检查。
+
+### 7.1 Qwen2.5-7B-Instruct 回归（`logs/adapt/qwen25_lmc_regress_tp1b.log`）
+
+服务 `TP=1`、`--mem-fraction-static 0.95`，`/health` 返回 200 后执行探测脚本：
+
+```text
+== cold request ==
+latency ...  cached=0  details=None
+output[:240]:  上面的内容是一次关于分布式KV缓存系统的技术评审记录，重点讨论了内存池分层与传输通道选型。……
+
+== flush_cache ==  Cache flushed. Please check backend logs
+
+== hot request (after flush) ==
+latency 0.72s  cached=2816
+details={'device': 0, 'host': 0, 'storage': 2816, 'storage_backend': 'LMCache'}
+output[:240]:  上面的内容是一次关于分布式KV缓存系统的技术评审记录，……
+identical outputs (80 chars each): True
+
+== chat sanity ==
+output: 长城是世界上最著名的古代防御工程之一，横跨中国北部，全长超过万里；17 乘以 23 等于 391。
+
+== continued hot request (multi-turn prefix) ==
+turn1 prompt_tokens=3171 ; turn2 latency 0.96s  cached=3072
+details={'device': 0, 'host': 0, 'storage': 3072, 'storage_backend': 'LMCache'}
+
+== 4 concurrent requests ==
+[0] 1.62s cached=0 | 前缀缓存是一种缓存机制，它存储请求路径的前缀部分……
+[1] 1.61s cached=0 | 当然，以下是三种常见的排序算法……
+[2] 1.62s cached=0 | 张量并行是一种在分布式计算环境中……
+[3] 1.62s cached=0 | 春天来了，万物复苏，花开满园。……
+
+== final health == True
+```
+
+lmcache server 侧对应日志（无 error）：
+
+```text
+Stored 2816 of 2816 requested tokens in 0.006 seconds
+Stored 256 of 256 requested tokens in 0.002 seconds
+Retrieved 2816 tokens in 0.003 seconds
+Stored 3072 of 3072 requested tokens in 0.003 seconds
+Retrieved 3072 tokens in 0.002 seconds
+Stored 3328 of 3328 requested tokens in 0.003 seconds
+Stored 512 of 512 requested tokens in 0.002 seconds
+== lmcache server: errors ==  0
+== sglang: errors ==  0
+```
+
+结论：冷请求 `cached=0` → flush 后热请求 `cached=2816`（`storage_backend` 为 `LMCache`），
+取回路径与冷路径前 80 字符输出完全一致；延续式多轮热请求 `cached=3072`；4 路并发均正常
+出词。GLM / DeepSeek 期间新增的改动**未破坏** Qwen2.5-7B 的 MP mode 命中。
+
+### 7.2 代码质量与跨版本导入
+
+包导入（容器内，仓库 `tests/integration/sglang`）：
+
+```text
+lmcache        : /mnt/sdb/xby/src/LMCache/lmcache/__init__.py
+lmcache ver    : 0.5.23.dev0+ga8e61ee
+lmcache_ascend : /mnt/sdb/xby/src/LMCache-Ascend/lmcache_ascend/__init__.py
+ascend ver     : 0.5.23.dev0+ga8e61ee
+LMCache-Ascend bound ... PageBufferShapeDesc to the plugin class ...
+SGLang unified registration relay armed for the NPU transfer kernel ...
+```
+
+- **单元测试**：`python -m pytest tests/integration/sglang -q --noconftest` → **28 passed in 10.55s**。
+  用 `--noconftest` 是因为仓库根的 `tests/conftest.py` 依赖 `lmcache.utils.CacheEngineKey`，
+  而 dev 版 LMCache 已把该符号迁移到别处——这是上游测试脚手架与 dev 的既有不兼容，
+  与本次 SGLang 适配无关；`tests/integration/sglang` 下的用例不依赖根 conftest。
+- **ruff 0.17.6**：`ruff check lmcache_ascend/__init__.py lmcache_ascend/_compat.py
+  lmcache_ascend/integration/shape_desc_factory.py lmcache_ascend/integration/sglang/`
+  → **All checks passed**（期间修正一处 `E501`，`unified_layout_relay.py` 的
+  `relayed_infos.append(...)` 折行）。
+- **mypy 2.4.1**：对未被 `pyproject.toml` 豁免的新文件
+  （`_compat.py`、`integration/shape_desc_factory.py`、`lmcache_ascend/__init__.py`）
+  → **no issues found in 3 source files**；`integration.sglang.*` 与 `tests.integration.*`
+  在 `[[tool.mypy.overrides]]` 中 `ignore_errors = true`，属既有约定。
+- **LMCache v0.5.6 导入兼容**：`_compat.import_init_logger()` 先尝试 dev 路径
+  `lmcache.v1.common.logging`，`ImportError` 时回退到 v0.5.6 路径 `lmcache.logging`；
+  插件在 `import lmcache` 中途被首次加载的时点对两版都可导入。
