@@ -16,7 +16,7 @@
 |---|---|---|---|
 | **Qwen2.5-7B-Instruct** | ✅ 可用 | ✅ **可用（吐人话）** | 端到端打通，baseline vs LMC 均有 benchmark |
 | **DeepSeek-V4-Flash** | ✅ 可用（吐人话） | ✅ **MP 模式跑通（吐人话、输出正确）** | hybrid SWA 跨请求命中链路待跟进 |
-| **DeepSeek-V4.1-Flash** | ⛔ | ⛔ | TP8 OOM，需 TP16+attn-dp2；TP16 下初始化空转（待查） |
+| **DeepSeek-V4.1-Flash** | ⛔ | ⛔ | TP16+attn-dp2 权重可载（mem≥0.90）；但 V4.1 压缩档位为 1/2，NPU 后端只实现 4/128 → 需上游补 ratio-1/2 路径 |
 | **GLM-5.3-Flash** | ⛔ | ⛔ | triton-ascend 编译 FLA/KDA kernel 失败（非本仓能补） |
 
 **性能主结论（Qwen2.5-7B，TP1，共享前缀负载 128 请求）**：

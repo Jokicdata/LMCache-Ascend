@@ -696,3 +696,56 @@ CARDS=0,1,2,3,4,5,6,7 MP_PORT=5701 L1_GB=4 CHUNK=256 bash /mnt/sdb/xby/scripts/s
 bash /mnt/sdb/xby/scripts/start_dsv4_lmc.sh    # port 31009, --tp-size 8 --enable-lmcache
 ```
 
+## 12. DeepSeek-V4.1-Flash 进展（本轮）：权重可加载，卡在 NPU 压缩档位不支持
+
+> 上一轮记为“TP16+attn-dp2 初始化空转”。本轮排查发现**那其实不是空转，而是内存参数不足的硬报错**，
+> 并进一步定位到真正的根因：**V4.1 的压缩档位（1/2）与昇腾 NPU 后端实现的档位（4/128）不匹配**。
+
+### 12.1 逐层进展
+
+1. **TP8 仍 OOM**（`aclnn`/显存，V4.1 比 DSV4-Flash 大），确认必须 TP16 + `--attn-dp-size 2`（`attn_tp=8`）。
+2. **TP16 + `--mem-fraction-static 0.8`**：权重加载完成后，KV 池分配报
+   ```
+   ValueError: Loaded weights leave no GPU memory for the KV cache under
+   --mem-fraction-static=0.8. Raise --mem-fraction-static above 0.877
+   (minimum viable = 1 - available/pre = 0.8769).
+   ```
+   → 这正是上一轮被误判为“空转”的地方：**权重能加载，只是 mem-fraction 太低、KV 没预算**。
+   改为 `--mem-fraction-static 0.90 --max-total-tokens 8192 --max-running-requests 2` 后越过。
+3. **新卡点（当前）**：池分配时
+   ```
+   dsv4_allocator.py:139  self.c128_attn_allocator = mk(kvcache.c128_size, kvcache.c128_kv_pool)
+   dsv4_allocator.py:132  page_size=pool.kernel_page_size
+   AttributeError: 'NoneType' object has no attribute 'kernel_page_size'
+   ```
+
+### 12.2 根因：V4.1 的压缩档位 NPU 后端不支持
+
+- V4.1 `config.json` 的 `text_config.compress_ratios = [0,0,2×18,1×18,0,0,0]` —— **只含 0/1/2**，
+  **没有 4、也没有 128**（与 DSV4-Flash 的 4/128 完全不同）。
+- SGLang 的 `compressed_pool_configs` 只在 `ratio ∈ model_ratios` 时建池：
+  ```
+  self.compressed_pool_configs = { r: cfg for r, cfg in {4: ..., 128: ...}.items()
+                                    if r in model_ratios }
+  ```
+  → 对 V4.1，`configs` 里 **4 和 128 都没有** → `kv_pools` 里无 4/128 → `c4_kv_pool=None`、
+  `c128_kv_pool=None`。但 `hardware_backend/npu/dsv4/dsv4_allocator.py` 的构造函数**无条件**用
+  `kvcache.c128_kv_pool.kernel_page_size`、`kvcache.c4_kv_pool` 等，于是 None 解引用崩溃。
+- 更本质：昇腾的 NPU fused compressor / `NPUCompressStatePool` **只支持 ratio∈{4,128}**
+  （源码里 `assert ratio in (4,128)`），而 V4.1 的压缩注意力用的是 **ratio 1/2** 档位。
+  `c4_state_pool_size=0 / c128_state_pool_size=0` 也印证 V4.1 在本模型配置下不走 NPU 的 4/128 状态池。
+
+### 12.3 结论与后续
+
+- **V4.1 在昇腾上不是“缺几个算子”级的问题，而是 NPU 的 DeepSeek-V4 后端尚未实现 ratio-1/2
+  压缩路径**（分配器、压缩器、注意力都按 4/128 写死）。这不是本仓用 monkeypatch 能安全补齐的，
+  需要 SGLang-NPU 后端新增 1/2 档位的一整套实现（相当于给后端加模型变体），属**大幅上游工程**。
+- 已排除的伪问题：①权重可加载（TP16+attn-dp2，mem-fraction≥0.90）；②“初始化空转”实为内存参数报错。
+- 建议路径：等 SGLang-NPU 上游支持 V4.1 的 ratio 1/2，或改用已支持的 DSV4-Flash（本轮已跑通 MP）。
+
+### 12.4 复跑命令（当前会卡在 allocator）
+
+```bash
+bash /mnt/sdb/xby/scripts/start_v41_tp16b.sh   # TP16 attn-dp2 mem0.90 tokens8192 port31008
+```
+
