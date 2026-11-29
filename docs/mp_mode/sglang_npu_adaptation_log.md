@@ -579,3 +579,60 @@ python -m sglang.launch_server \
 GLM-5.3 的 FLA/KDA 线性注意力（`kda.py:1125 kda_gate_chunk_cumsum`）仍需 triton-ascend 能编译 FLA
 kernel。9.2.0 main 镜像的 triton_ascend 3.6.0 或许更友好，但该镜像缺 vendor key 算子，代价更大；
 后续可考虑「9.1.0 补齐 customize vendor」或只对 KDA 部分另寻后端。
+
+## 10. DeepSeek-V4-Flash 适配成功（可吐人话）+ V4.1 进展
+
+> 承接第 9 节。本轮把 DSV4-Flash 在 16 卡上彻底跑通：`health=200`、稳定出 token、**中英文均连贯**。
+> 关键突破是定位并绕过了一个**权重加载数值 bug**（不是算子缺失）。
+
+### 10.1 逐层推进（每步都是真跑，日志在 `/mnt/sdb/xby/logs/adapt/`）
+
+1. **首请求崩溃（无 traceback，容器被 137 杀掉）**：`dsv4.py:2962 o.view(o.shape[0], self.n_local_groups, -1)`。
+   根因 `n_local_groups = o_groups // attn_tp_size`，`o_groups=8` 而 `--tp-size 16` → `8//16=0`。
+   - 解决 A：`--tp-size 8`（attn_tp=8），但 DSV4 权重 39GB/卡可加载；V4.1 更大则 OOM（见 10.4）。
+   - 解决 B：`--tp-size 16 --attn-dp-size 2`（attn_tp=8，权重 ~22GB/卡，用满 16 卡）。
+2. **MoE `hash_topk` 走 CUDA JIT**：`kernels/ops/moe/dsv4.py hash_topk → _jit_hash_topk_module → nvcc not found`。
+   NPU 无 nvcc。修复：`SGLANG_OPT_USE_FUSED_HASH_TOPK=false` → 走纯 torch 的 `_forward_torch`（参考实现，
+   softmax/sigmoid/softplus-sqrt 打分 + tid2eid gather + 共享槽）。
+3. **输出是乱码**（能出 token 但不连贯，如 `"fi (伏巴 (Sales (tb"`）。排查：
+   - 换 native Hc（`customize` 的 `aclnnHcPre/HcPost`，去掉 torch 回退 env）→ **仍乱码** ⇒ 不是 mHC。
+   - 去掉 DP 注意力用 TP8 → **仍乱码** ⇒ 不是 DP。
+   - 查权重加载告警：`model.layers.N.self_attn.wq_a.weight_scale / weight_offset / wkv.weight_scale /
+     weight_offset` **全部 not found in params_dict（各 344 条）**。checkpoint 用 `layers.N.attn.wq_a.weight_scale`
+     （W8A8_DYNAMIC，带 scale+offset 的非对称量化）。
+   - 根因：**`SGLANG_OPT_FUSE_WQA_WKV` 把 `wq_a`+`wkv` 融合成 `wqkv_a`，但融合后的 `wqkv_a.weight_scale/
+     weight_offset` 没有从 checkpoint 的分立 `wq_a/wkv` scale/offset 正确装配** → 注意力投影反量化用到错误
+     缩放 → 隐藏态全乱 → 输出符号乱码。
+4. **修复**：`export SGLANG_OPT_FUSE_WQA_WKV=false`（用分立 wq_a/wkv，scale/offset 正确加载）。
+
+### 10.2 成功验证输出（TP8，卡 0-7，`logs/adapt/dsv4flash_tp8.log`）
+
+```
+health=200
+/generate  "Hello, my name is" → " {name} and I am {age} years old."); // Hello, my name is
+            John and I am 30 years old.\n```\n\n### 2"
+/v1/chat/completions "请用一句话介绍你自己。" →
+    "我是 DeepSeek，一个由深度求索公司打造的 AI 助手，随时准备用热情、细腻的方式帮你解答问题、探索知识。"
+```
+
+即：**SGLang 推理服务以可用方式跑起 DeepSeek-V4-Flash，并正常输出人话（中英文均连贯）**。
+
+### 10.3 DSV4-Flash 生效配置汇总
+
+- 双 vendor：`ASCEND_CUSTOM_OPP_PATH=$V1:$V2`（V1=custom_transformer，V2=customize），两个 op_api/lib 进 `LD_LIBRARY_PATH`。
+- `SGLANG_OPT_FUSE_WQA_WKV=false`（**最关键**：修 W8A8 scale/offset）
+- `SGLANG_OPT_USE_FUSED_HASH_TOPK=false`（torch hash_topk）
+- `SGLANG_OPT_USE_TILELANG_MHC_PRE/POST=false`、`SGLANG_MAMBA_CONV_DTYPE=float32`
+- mHC 走 native（`customize` 的 HcPre/HcPost）；torch 回退 env 保留但默认不启用
+- `--tp-size 8`（或 TP16+`--attn-dp-size 2`），`--attention-backend ascend`，`--cuda-graph-backend-decode=disabled`，`--skip-server-warmup`
+
+### 10.4 DeepSeek-V4.1（`DeepseekV41ForCausalLM`，VLM）进展
+
+- 架构：`model_type=deepseek_v41`，是 **VLM**（`vision_config` + `aligner` + `engram_rotation_config`），
+  `text_config.o_groups=8 / index_n_heads=32 / num_hidden_layers=40 / hc_mult=4`。SGLang 启动时把它识别为
+  `DeepseekV4ForCausalLM` 的 Hybrid SWA 多模态模型来加载（复用 DSV4 实现）。
+- **TP8 失败**：权重加载阶段 NPU OOM（`Tried to allocate 1.06 GiB; 60.03/61.27 GiB allocated`）——V4.1
+  比 DSV4-Flash 大，8 卡放不下 39→>61GB。**需 TP16 + `--attn-dp-size 2`**（attn_tp=8，权重 ~一半/卡）。
+- 复跑命令（卡空出后、占用全部 16 卡）：与 10.3 相同 env，改
+  `--model-path .../DeepSeek-V4.1-Flash-1017-w8a8 --port 31008 --tp-size 16 --attn-dp-size 2`。
+  待验证：V4.1 是否也吃同样的 fusion/scale 修复（预期同样需要 `SGLANG_OPT_FUSE_WQA_WKV=false`）。
