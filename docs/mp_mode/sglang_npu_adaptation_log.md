@@ -749,3 +749,45 @@ bash /mnt/sdb/xby/scripts/start_dsv4_lmc.sh    # port 31009, --tp-size 8 --enabl
 bash /mnt/sdb/xby/scripts/start_v41_tp16b.sh   # TP16 attn-dp2 mem0.90 tokens8192 port31008
 ```
 
+## 13. GLM-5.3-Flash 在昇腾上的适配进展（2026-11-29，本轮）
+
+> 从「Triton 编译失败」推进到「真正用上 NPU 原生 KDA 后端」，最终卡在 **NPU KDA 算子的张量秩/布局
+> 不匹配**。详细小白向分析见 `docs/mp_mode/glm53_ascend_blocker.md`。
+
+### 13.1 关键发现：上游没给 GLM 接 NPU KDA
+
+`srt/layers/attention/attention_registry.py` 里，`kimi_linear_config` 在 NPU 会切到
+`AscendKDAAttnBackend`（原生 `torch.ops.npu.chunk_kda_fwd`），但 `glm5_next_config` 分支**硬编码**成
+Triton 版 `KDAAttnBackend`，于是 GLM 在昇腾上走 Triton，撞
+`kda_gate_chunk_cumsum ... triton CompilationError at 108:31`。
+
+### 13.2 本仓补丁（`npu_model_compat.py::_patch_glm_kda_npu_backend`）
+
+把 `glm5_next_config` 分支在 NPU 时也切到 `AscendKDAAttnBackend` + `AscendKDAHybridLinearAttnBackend`。
+**默认关闭**，用 `LMCACHE_ASCEND_GLM_ASCEND_KDA=1` 开启（避免把「GLM 能 fired up」退化成「init 崩」）。
+
+### 13.3 开启后逐层推进（日志 `glm53_tp8.log`）
+
+1. `SGLANG_MAMBA_CONV_DTYPE=float32`（照搬 DSV4）→ `conv_states dtype must match x dtype`
+   → GLM 去掉该 env（conv 用 bf16）后越过。
+2. 再撞 `chunk_kda_fwd: q/k/v/g and beta ranks must match layout: rank3/rank2 for TND,
+   rank4/rank3 for BSND`。
+3. 尝试 `layout="BSND"→"TND"`：**仍同样报错** ⇒ 传入的 q/k/v/g/beta **本身混秩**，换标签无效，
+   需按算子契约把各张量归一化到同一布局。
+
+### 13.4 结论
+
+- 属 **SGLang-NPU 的 KDA 后端对 GLM 支持不完整**（缺形状归一化），不是本仓能盲改的（盲改有静默算错风险）。
+- 已交付：把「GLM 接原生 NPU KDA」做成开关补丁（越过了 Triton 编译与 conv dtype 两道坎）。
+- 后续方案（详见专项文档）：A 上游补 GLM 的 KDA extend 归一化；B vLLM-Ascend 路径；C 等 triton-ascend
+  支持 FLA；D 先用已跑通的 Qwen/DSV4。
+
+### 13.5 复跑命令
+
+```bash
+# 默认（Triton，行为同前）
+bash /mnt/sdb/xby/scripts/start_glm53.sh
+# 实验（启用原生 NPU KDA，会卡在 chunk_kda_fwd 秩不匹配）
+LMCACHE_ASCEND_GLM_ASCEND_KDA=1 bash /mnt/sdb/xby/scripts/start_glm53.sh
+```
+

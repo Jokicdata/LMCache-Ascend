@@ -255,6 +255,51 @@ def _patch_dsv4_npu_hc_post(root: pathlib.Path) -> bool:
     return _apply(f, old, new, "LMCACHE_ASCEND_FORCE_TORCH_HC_POST")
 
 
+def _patch_glm_kda_npu_backend(root: pathlib.Path) -> bool:
+    """Route GLM-5.x KDA linear attention to the Ascend backend on NPU.
+
+    Upstream ``build_linear_attn_backend`` wires the Ascend KDA backend for
+    ``kimi_linear_config`` models but hard-codes the Triton ``KDAAttnBackend``
+    for ``glm5_next_config`` models **even on NPU**. GLM-5.x uses the same KDA
+    linear attention, so on Ascend the Triton extend path is taken and its
+    ``kda_gate_chunk_cumsum`` kernel fails to compile under triton-ascend
+    (``CompilationError ... beta_offsets = i_b*...``). This patch selects the
+    Ascend KDA backend (which overrides extend with the sgl-kernel-npu
+    ``fused_kda_gate_npu`` path) for GLM-5.x when running on NPU.
+    """
+    f = root / "srt/layers/attention/attention_registry.py"
+    if not os.environ.get("LMCACHE_ASCEND_GLM_ASCEND_KDA"):
+        # Experimental: routing GLM-5.x to the Ascend KDA backend gets past the
+        # Triton compile failure and the conv dtype, but the Ascend chunk_kda_fwd
+        # still rejects GLM's tensor ranks ("q/k/v/g and beta ranks must match
+        # layout"). Off by default so the stock path is unchanged; opt in with
+        # LMCACHE_ASCEND_GLM_ASCEND_KDA=1 to experiment.
+        print("[skip] GLM KDA Ascend backend patch disabled (set LMCACHE_ASCEND_GLM_ASCEND_KDA=1)")
+        return True
+    old = (
+        "        elif glm5_next_config(runner.model_config) is not None:\n"
+        "            linear_attn_backend = KDAAttnBackend(runner)\n"
+    )
+    new = (
+        "        elif glm5_next_config(runner.model_config) is not None:\n"
+        "            # lmcache-ascend: GLM-5.x uses the same KDA linear attention\n"
+        "            # as Kimi; on NPU route to the Ascend KDA backend instead of the\n"
+        "            # Triton one (whose chunk-cumsum kernel cannot compile on\n"
+        "            # triton-ascend).\n"
+        "            if _is_npu:\n"
+        "                from sglang.srt.hardware_backend.npu.attention."
+        "ascend_kda_backend import (\n"
+        "                    AscendKDAAttnBackend,\n"
+        "                    AscendKDAHybridLinearAttnBackend,\n"
+        "                )\n"
+        "                linear_attn_backend = AscendKDAAttnBackend(runner)\n"
+        "                hybrid_backend_cls = AscendKDAHybridLinearAttnBackend\n"
+        "            else:\n"
+        "                linear_attn_backend = KDAAttnBackend(runner)\n"
+    )
+    return _apply(f, old, new, "lmcache-ascend: GLM-5.x uses the same KDA")
+
+
 _PATCHES: list[Callable[[pathlib.Path], bool]] = [
     _patch_v41_indexer_pool,
     _patch_glm_indexer_cls,
@@ -263,6 +308,7 @@ _PATCHES: list[Callable[[pathlib.Path], bool]] = [
     _patch_dsv4_hc_sinkhorn_torch,
     _patch_dsv4_mhc_combine_torch,
     _patch_dsv4_npu_hc_post,
+    _patch_glm_kda_npu_backend,
 ]
 
 
