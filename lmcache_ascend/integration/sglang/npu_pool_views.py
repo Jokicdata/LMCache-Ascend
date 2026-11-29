@@ -128,3 +128,60 @@ def install_npu_pool_views() -> None:
     setattr(_resolve_pool_tensors, _PATCHED_FLAG, True)
     adapter_cls._resolve_pool_tensors = _resolve_pool_tensors
     logger.info("Installed SGLang stacked NPU KV pool views on SGLangUnifiedKVAdapter")
+
+
+# 打在 DSV4 折叠包装上的标记，保证安装幂等。
+_FOLD_PATCHED_FLAG = "_lmcache_ascend_dsv4_full_page_fold"
+
+
+def install_dsv4_full_page_fold() -> None:
+    """让 DSV4 的 FULL 页折叠器接受 NPU 的多维连续 buffer（幂等）。
+
+    上游 ``_resolve_dsv4_full_page_rows``（DeepSeek-V4 的 FULL 侧车池，如 C4 压缩池、
+    DSA indexer）要求输入是 2-D 连续张量，直接用 ``tensor[:rows].view(uint8)`` 按"页"
+    展成 ``[full_block_count, 每页字节数]``。SGLang 在 NPU 上把这些池登记成多维布局
+    （例如 C4 压缩池是 ``[full_block_count, 32, 1, 512]``），首维仍是页、每页内存连续，
+    只是页内被拆成若干维，于是被 ``dim != 2`` 判定拒绝。
+
+    该补丁在折叠前把"页内维度"压平：``tensor.reshape(tensor.shape[0], -1)``。因为首维
+    是最外层且张量连续，这是零拷贝视图，每页字节布局与上游二维情形完全一致；后续
+    ``_validate_page_native_tensors`` 也据此得到一致的二维页原生张量。
+    """
+    # Third Party
+    import lmcache.integration.sglang.unified_kv_adapter as unified_kv_adapter
+
+    adapter_cls = unified_kv_adapter.SGLangUnifiedKVAdapter
+    if getattr(adapter_cls._fold_dsv4_full_page_rows, _FOLD_PATCHED_FLAG, False):
+        return
+    upstream_fold = adapter_cls._fold_dsv4_full_page_rows
+
+    def _fold_dsv4_full_page_rows(
+        self: Any,
+        pool_name: str,
+        tensor: torch.Tensor,
+        *,
+        rows_per_full_block: int,
+        full_block_count: int,
+    ) -> torch.Tensor:
+        if tensor.dim() > 2 and tensor.is_contiguous():
+            flattened = tensor.reshape(tensor.shape[0], -1)
+            logger.info(
+                "LMCache-Ascend folded multi-D DeepSeek-V4 %s buffer %s -> "
+                "2-D page-native %s for the MP transfer kernel",
+                pool_name,
+                tuple(tensor.shape),
+                tuple(flattened.shape),
+            )
+            tensor = flattened
+        return upstream_fold(
+            self,
+            pool_name,
+            tensor,
+            rows_per_full_block=rows_per_full_block,
+            full_block_count=full_block_count,
+        )
+
+    _fold_dsv4_full_page_rows.__name__ = "_fold_dsv4_full_page_rows"
+    setattr(_fold_dsv4_full_page_rows, _FOLD_PATCHED_FLAG, True)
+    adapter_cls._fold_dsv4_full_page_rows = _fold_dsv4_full_page_rows
+    logger.info("Installed DeepSeek-V4 FULL page fold for multi-D NPU buffers")
