@@ -173,10 +173,12 @@ def _patch_sglang_npu_pool_views():
     """
     # First Party
     from lmcache_ascend.integration.sglang.npu_pool_views import (
+        install_dsv4_full_page_fold,
         install_npu_pool_views,
     )
 
     install_npu_pool_views()
+    install_dsv4_full_page_fold()
 
 
 # Check if we've already patched to avoid redundant work
