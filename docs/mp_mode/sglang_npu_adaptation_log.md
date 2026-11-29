@@ -477,3 +477,105 @@ docker exec -e TAG=dsv4flash_poc1 \
   -e EXTRA_ARGS='--page-size 256 --max-running-requests 4 --max-total-tokens 32768 --cuda-graph-backend-decode=disabled --skip-server-warmup' \
   sglang-test-xby bash /mnt/sdb/xby/scripts/start_sglang2.sh
 ```
+
+## 9. 更正与进展：算子其实在镜像里，只是双 vendor 包未激活（在 `sglang:v0.5.23-cann9.1.0` 上继续）
+
+> 第 8 节「镜像缺算子」的结论被本轮推翻。经逐库 `nm -D` 排查，DeepSeek-V4 需要的算子**都在镜像自带的
+> 两个 vendor 自定义算子包里**，只是没有把 vendor 目录挂到 `ASCEND_CUSTOM_OPP_PATH` / `LD_LIBRARY_PATH`，
+> 运行时找不到符号。**更换镜像并不能补齐，反而更差**（见 9.1），因此决定留在 9.1.0 上，通过本仓补丁 + 激活 vendor 解决。
+
+### 9.1 镜像更新排查（按用户要求先确认更新版本能否补算子）
+
+- 候选新镜像：`quay.nju.edu.cn/ascend/sglang:main-cann9.2.0-a3`（已 `docker pull`，约 17.8GB）。
+- 实测该镜像：sglang `0.5.24.dev2528`、triton_ascend `3.6.0`（较 9.1.0 的 3.2.2 新），但：
+  - **仍然没有 `tilelang`**（TileLang 是 NVIDIA GPU 后端，NPU 上无法运行，装上也编译不了 CUDA kernel）。
+  - **`opp/vendors` 只有一个 `cust/op_impl/aicpu/hybm`，完全没有 `custom_transformer` vendor 包**，
+    `aclnnSparseAttnSharedkv*`、`aclnnHcPre/HcPost`、`aclnnInplacePartialRotaryMul` **全都不存在**。
+- 结论：**新镜像不是「补上算子」，而是「丢掉算子」**。`v0.5.23-cann9.1.0-a3` 的两个 vendor 包才是
+  完整的一套。故**不换镜像**，继续在 9.1.0 上用本仓补丁适配。
+
+### 9.2 关键发现：算子分布在两个 vendor 包
+
+| vendor 包 | `libcust_opapi.so` 中的关键算子 |
+|---|---|
+| `opp/vendors/custom_transformer` | `aclnnSparseAttnSharedkv` / `...Metadata`（DSA 稀疏注意力） |
+| `opp/vendors/customize` | `aclnnHcPre` / `aclnnHcPost`（mHC 融合算子）、`aclnnInplacePartialRotaryMul`、`aclnnPartialRotaryMulQuant` |
+
+之前只激活了 `custom_transformer`（拿到 sparse attn），首个请求随后撞 `aclnnInplacePartialRotaryMul not
+in libopapi.so`——因为它在 `customize` 里没被激活。**必须同时激活两个 vendor 包**：
+
+```bash
+V1=/usr/local/Ascend/cann-9.1.0/opp/vendors/custom_transformer
+V2=/usr/local/Ascend/cann-9.1.0/opp/vendors/customize
+export ASCEND_CUSTOM_OPP_PATH="$V1:$V2"
+export LD_LIBRARY_PATH="$V1/op_api/lib:$V2/op_api/lib:\
+$V1/op_impl/ai_core/tbe/op_tiling/lib/linux/aarch64:\
+$V2/op_impl/ai_core/tbe/op_tiling/lib/linux/aarch64:$LD_LIBRARY_PATH"
+```
+
+（`customize` 的 `op_impl/ai_core/tbe/kernel/ascend910_93/` 下预编译了 `hc_pre/hc_post/hc_pre_sinkhorn/
+hc_pre_inv_rms/gather_selection_kv_cache/...` 等 kernel，芯片 `Ascend910_9382` 与之匹配。）
+
+### 9.3 沉淀进本仓的补丁（`lmcache_ascend/integration/patch/sglang/npu_model_compat.py`）
+
+第 8 节那 4 处 PoC 补丁已正式沉淀，并**新增 3 处 mHC 纯 torch 回退**（全部 env 网关、幂等、`ast`
+校验、自动备份、`ruff` 通过）：
+
+| # | 补丁 | 文件 | 开关 | 作用 |
+|---|---|---|---|---|
+| 1 | V4.1 indexer 池补参 | `dsv4/dsv4_memory_pool.py` | 始终 | 对齐基类 `force_fp4/index_k_page8` |
+| 2 | GLM 单平面 indexer | `models/deepseek_v2.py` | `LMCACHE_ASCEND_DSA_SINGLE_KPOOL` | 越过 `IndexerKPool` 的 NotImplemented |
+| 3 | DSV4 hc_pre 走 torch | `models/deepseek_v4.py` | `LMCACHE_ASCEND_FORCE_TORCH_HC_PRE` | 越过 `aclnnHcPre` 依赖（可选，改用 torch 参考） |
+| 4 | conv1d dtype 统一 | `mamba/causal_conv1d_triton.py` | 始终 | 修 triton-ascend fp32/bf16 不一致 |
+| 5 | **hc_split_sinkhorn torch** | `layernorm/mhc.py` | `LMCACHE_ASCEND_TORCH_HC_SINKHORN` | TileLang-only kernel 的纯 torch 镜像实现 |
+| 6 | **mhc_combine torch** | `layernorm/mhc.py` | `LMCACHE_ASCEND_TORCH_MHC_COMBINE` | `y=sum_k pre*x` 的 torch 归约 |
+| 7 | **npu_hc_post→torch** | `models/deepseek_v4_mhc.py` | `LMCACHE_ASCEND_FORCE_TORCH_HC_POST` | 越过 `aclnnHcPost` 依赖 |
+
+第 5/6/7 处的数值严格对齐上游 `hc_split_sinkhorn_kernel`（初始行 softmax 行归一 + `+eps`、
+Sinkhorn `iters-1` 行列交替归一；post 为 `post*x + sum_j comb*residual`），与 CUDA 参考逐位同构。
+
+### 9.4 DeepSeek-V4-Flash 逐层推进（本轮在 9.1.0 上真跑）
+
+1. 只激活 `custom_transformer`：权重 16 卡全部 `Load weight end. type=DeepseekV4ForCausalLM,
+   mem usage=22.44 GB`，服务 `fired up`；首个请求撞 `aclnnInplacePartialRotaryMul not in libopapi.so`
+   → 定位到 `customize` vendor 未激活（9.2）。
+2. 同时激活两个 vendor：仍能在 16 卡加载并 `fired up`（期间一次 507018 aicpu exception 为上一进程
+   硬杀后的脏设备态，`docker restart` 清干净即恢复）。
+3. 首个请求新卡点：`deepseek_v4.py:2962 o.view(o.shape[0], self.n_local_groups, -1)` →
+   `RuntimeError: shape '[1, 0, -1]' is invalid`。根因：`n_local_groups = o_groups // attn_tp_size`，
+   **`config.o_groups = 8`，而 `--tp-size 16` 使 `attn_tp_size=16` → `8//16=0`**。
+   - TP8：`attn_tp=8 → n_local_groups=1`，但单卡权重翻倍（~45GB/卡），实测在加载中途容器被 OOM
+     硬杀（exit 137，主机内存充足，属设备侧内存尖峰），不可取。
+   - **正解：TP16 + `--attn-dp-size 2`**（`attn_tp_size = tp_size // attn_cp_size // attn_dp_size = 8`，
+     权重仍切在 16 卡、显存 ~22GB/卡）。这是该模型在 16 卡上的设计部署方式。DP 注意力会新建额外的
+     HCCL 子通信域，共享主机上需给独立端口段（`HCCL_HOST/NPU_SOCKET_PORT_RANGE`）避免 `error 7` 端口冲突。
+4. **当前环境阻塞（非代码问题）**：16 张卡被**另一个容器 `ks-agy-1127-0400-m137` 的
+   `VLLMWorker_PP` 占满**（每卡约 59GB，仅剩 ~3.3GB，NPU AICore ~26% 属活跃任务），DSV4 无法加载
+   （报 `The memory capacity is unbalanced ... Some GPUs may be occupied by other processes`）。
+   该任务属其他用户、在我们容器之外，不应擅自杀。需等其释放后再用
+   `TP16 + --attn-dp-size 2 + 双 vendor` 复跑最终验证。
+
+### 9.5 DSV4 复跑命令（卡空出后）
+
+```bash
+V1=/usr/local/Ascend/cann-9.1.0/opp/vendors/custom_transformer
+V2=/usr/local/Ascend/cann-9.1.0/opp/vendors/customize
+export ASCEND_CUSTOM_OPP_PATH="$V1:$V2"
+export LD_LIBRARY_PATH="$V1/op_api/lib:$V2/op_api/lib:$LD_LIBRARY_PATH"
+export LMCACHE_ASCEND_FORCE_TORCH_HC_PRE=1 LMCACHE_ASCEND_TORCH_HC_SINKHORN=1
+export LMCACHE_ASCEND_TORCH_MHC_COMBINE=1 LMCACHE_ASCEND_FORCE_TORCH_HC_POST=1
+export HCCL_HOST_SOCKET_PORT_RANGE=61000-61100 HCCL_NPU_SOCKET_PORT_RANGE=61000-61100
+python -m lmcache_ascend.integration.patch.sglang.npu_model_compat    # 应用/复查补丁
+python -m sglang.launch_server \
+  --model-path /mnt/sdb/xby/models_compat/DeepSeek-V4-Flash-0731-w8a8 \
+  --host 127.0.0.1 --port 31006 --tp-size 16 --attn-dp-size 2 \
+  --context-length 8192 --chunked-prefill-size 4096 --mem-fraction-static 0.80 \
+  --attention-backend ascend --page-size 256 --max-running-requests 4 \
+  --max-total-tokens 32768 --cuda-graph-backend-decode=disabled --skip-server-warmup
+```
+
+### 9.6 GLM-5.3 剩余阻塞（未解）
+
+GLM-5.3 的 FLA/KDA 线性注意力（`kda.py:1125 kda_gate_chunk_cumsum`）仍需 triton-ascend 能编译 FLA
+kernel。9.2.0 main 镜像的 triton_ascend 3.6.0 或许更友好，但该镜像缺 vendor key 算子，代价更大；
+后续可考虑「9.1.0 补齐 customize vendor」或只对 KDA 部分另寻后端。

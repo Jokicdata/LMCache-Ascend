@@ -142,11 +142,127 @@ def _patch_conv_dtype(root: pathlib.Path) -> bool:
     return True
 
 
+def _patch_dsv4_hc_sinkhorn_torch(root: pathlib.Path) -> bool:
+    """Route DeepSeek-V4 ``hc_split_sinkhorn`` to a pure-torch reference.
+
+    The upstream kernel is TileLang-only; TileLang has no Ascend NPU backend.
+    The branch is env-gated so it stays inert on CUDA builds.
+    """
+    f = root / "kernels/ops/layernorm/mhc.py"
+    old = (
+        "def hc_split_sinkhorn(\n"
+        "    mixes: torch.Tensor,\n"
+        "    hc_scale: torch.Tensor,\n"
+        "    hc_base: torch.Tensor,\n"
+        "    hc_mult: int = 4,\n"
+        "    sinkhorn_iters: int = 20,\n"
+        "    eps: float = 1e-6,\n"
+        "):\n"
+        "    b, s, _ = mixes.size()\n"
+        "    if b * s == 0:\n"
+    )
+    new = (
+        "def _lmcache_hc_split_sinkhorn_torch(\n"
+        "    mixes, hc_scale, hc_base, hc_mult=4, sinkhorn_iters=20, eps=1e-6\n"
+        "):\n"
+        "    # lmcache-ascend: pure-torch mirror of hc_split_sinkhorn_kernel.\n"
+        "    b, s, _ = mixes.size()\n"
+        "    hc = hc_mult\n"
+        "    x = mixes.float()\n"
+        "    scale = hc_scale.float()\n"
+        "    base = hc_base.float()\n"
+        "    pre = torch.sigmoid(x[..., :hc] * scale[0] + base[:hc]) + eps\n"
+        "    post = 2 * torch.sigmoid(\n"
+        "        x[..., hc : 2 * hc] * scale[1] + base[hc : 2 * hc]\n"
+        "    )\n"
+        "    comb = x[..., 2 * hc :].reshape(b, s, hc, hc) * scale[2] + base[\n"
+        "        2 * hc :\n"
+        "    ].reshape(hc, hc)\n"
+        "    comb = torch.exp(comb - comb.max(dim=-1, keepdim=True).values)\n"
+        "    comb = comb / comb.sum(dim=-1, keepdim=True) + eps\n"
+        "    comb = comb / (comb.sum(dim=-2, keepdim=True) + eps)\n"
+        "    for _ in range(sinkhorn_iters - 1):\n"
+        "        comb = comb / (comb.sum(dim=-1, keepdim=True) + eps)\n"
+        "        comb = comb / (comb.sum(dim=-2, keepdim=True) + eps)\n"
+        "    return (\n"
+        "        pre.to(mixes.dtype),\n"
+        "        post.to(mixes.dtype),\n"
+        "        comb.to(mixes.dtype),\n"
+        "    )\n"
+        "\n"
+        "\n"
+        "def hc_split_sinkhorn(\n"
+        "    mixes: torch.Tensor,\n"
+        "    hc_scale: torch.Tensor,\n"
+        "    hc_base: torch.Tensor,\n"
+        "    hc_mult: int = 4,\n"
+        "    sinkhorn_iters: int = 20,\n"
+        "    eps: float = 1e-6,\n"
+        "):\n"
+        '    if __import__("os").environ.get(\n'
+        '        "LMCACHE_ASCEND_TORCH_HC_SINKHORN"\n'
+        "    ):\n"
+        "        return _lmcache_hc_split_sinkhorn_torch(\n"
+        "            mixes, hc_scale, hc_base, hc_mult, sinkhorn_iters, eps\n"
+        "        )\n"
+        "    b, s, _ = mixes.size()\n"
+        "    if b * s == 0:\n"
+    )
+    return _apply(f, old, new, "LMCACHE_ASCEND_TORCH_HC_SINKHORN")
+
+
+def _patch_dsv4_mhc_combine_torch(root: pathlib.Path) -> bool:
+    """Route DeepSeek-V4 ``mhc_combine`` to a pure-torch reduction on NPU."""
+    f = root / "kernels/ops/layernorm/mhc.py"
+    old = (
+        '    """Fused y[m, h] = sum_k pre[m, k] * x_flat[m, k*H + h]."""\n'
+        "    assert x_flat.stride(1) == 1\n"
+    )
+    new = (
+        '    """Fused y[m, h] = sum_k pre[m, k] * x_flat[m, k*H + h]."""\n'
+        "    if "
+        '__import__("os").environ.get("LMCACHE_ASCEND_TORCH_MHC_COMBINE"):\n'
+        "        # lmcache-ascend: torch reduction, Triton kernel is GPU-tuned.\n"
+        "        _m = x_flat.shape[0]\n"
+        "        _h = x_flat.shape[1] // hc\n"
+        "        _y = (pre.unsqueeze(-1) * x_flat.view(_m, hc, _h)).sum(dim=1)\n"
+        "        return _y.to(out_dtype)\n"
+        "    assert x_flat.stride(1) == 1\n"
+    )
+    return _apply(f, old, new, "LMCACHE_ASCEND_TORCH_MHC_COMBINE")
+
+
+def _patch_dsv4_npu_hc_post(root: pathlib.Path) -> bool:
+    """Bypass ``torch.ops.custom.npu_hc_post`` (no aclnnHcPost on this CANN)."""
+    f = root / "srt/models/deepseek_v4_mhc.py"
+    old = (
+        "    if _is_npu:\n"
+        "        if not is_npu_arch35():\n"
+        "            return torch.ops.custom.npu_hc_post(x, residual, post_mix, comb)\n"
+    )
+    new = (
+        "    if _is_npu and "
+        '__import__("os").environ.get("LMCACHE_ASCEND_FORCE_TORCH_HC_POST"):\n'
+        "        # lmcache-ascend: aclnnHcPost is unavailable; torch reference.\n"
+        "        return (\n"
+        "            post_mix.unsqueeze(-1) * x.unsqueeze(1)\n"
+        "            + (comb.unsqueeze(-1) * residual.unsqueeze(2)).sum(dim=1)\n"
+        "        ).type_as(x)\n"
+        "    if _is_npu:\n"
+        "        if not is_npu_arch35():\n"
+        "            return torch.ops.custom.npu_hc_post(x, residual, post_mix, comb)\n"
+    )
+    return _apply(f, old, new, "LMCACHE_ASCEND_FORCE_TORCH_HC_POST")
+
+
 _PATCHES: list[Callable[[pathlib.Path], bool]] = [
     _patch_v41_indexer_pool,
     _patch_glm_indexer_cls,
     _patch_dsv4_hc_pre,
     _patch_conv_dtype,
+    _patch_dsv4_hc_sinkhorn_torch,
+    _patch_dsv4_mhc_combine_torch,
+    _patch_dsv4_npu_hc_post,
 ]
 
 
