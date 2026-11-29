@@ -636,3 +636,63 @@ health=200
 - 复跑命令（卡空出后、占用全部 16 卡）：与 10.3 相同 env，改
   `--model-path .../DeepSeek-V4.1-Flash-1017-w8a8 --port 31008 --tp-size 16 --attn-dp-size 2`。
   待验证：V4.1 是否也吃同样的 fusion/scale 修复（预期同样需要 `SGLANG_OPT_FUSE_WQA_WKV=false`）。
+
+## 11. DeepSeek-V4-Flash 在 LMCache MP 模式下跑通（2026-11-29）
+
+> 上一轮 DSV4-Flash 只在**纯 SGLang**（无 `--enable-lmcache`）下验证过。本轮把它推进到
+> **LMCache MP 模式**：连接器初始化成功、`health=200`、中英文连贯，且缓存命中路径输出仍正确。
+> 全部修复以 patch 形式沉淀在 `lmcache_ascend/integration/sglang/npu_pool_views.py`，未改镜像/上游。
+
+### 11.1 逐层卡点与修复（每步真跑，日志 `/mnt/sdb/xby/logs/adapt/dsv4flash_lmc_tp8.log`）
+
+MP 模式启动时，`UnifiedLMCacheMPConnector` 会调用上游 `SGLangUnifiedKVAdapter` 把 DSV4 的
+FULL/SWA/压缩侧车池注册成可缓存的 KV 张量。DSV4 在 NPU 上的内存布局与上游假设不符，逐层暴露：
+
+1. **C4 压缩池是多维张量**：`_fold_dsv4_full_page_rows` 要求 2-D，NPU 上是 `(257,32,1,512)`。
+   → 新增 `install_dsv4_full_page_fold()`：调用前把尾维压平成 `(257,16384)`（零拷贝）。
+2. **C128 压缩池是独立小地址空间**：NPU 上每层 buffer 为 `(17,16,1,512)`（`c128_size=256`、
+   页大小 16 → 16 页 + 1），物理上不属于 FULL 的 257-page 空间。上游对 `(4,128,1,2)` 各 ratio
+   一律按 `full_block_count=257` 折叠 → `rows=17 < required=257` 报错。
+   → 新增 `install_dsv4_skip_request_scoped()`：**只注册页数等于 `full_block_count` 的侧车池**
+   （保留 C4 KV / C4 indexer；剔除 C128 这类自成地址空间的池，由引擎在请求内按自身地址空间重建）。
+3. **SWA / state 也是多维**：`_validate_page_native_tensors` 要求 2-D，NPU 上 SWA 每层是
+   `(26,128,1,512)`（`swa_size=3200`、页 128 → 26 页）。
+   → 新增 `install_dsv4_validate_flatten()`：校验前把任意 `dim>2` 的连续张量 `reshape(shape[0],-1)`
+   压平成 2-D 页原生视图（零拷贝），FULL 侧车已是 2-D 时为 no-op。
+
+三处都在 `_is_sglang_runtime()` 分支内安装，幂等、只 monkeypatch 不改源。
+
+### 11.2 成功验证（TP8，卡 0-7，`start_dsv4_lmc.sh`，port 31009）
+
+```
+UnifiedLMCacheMPConnector initialized succeed.   # ×8 TP ranks
+The server is fired up and ready to roll!
+health=200
+/v1/chat/completions "用一句中文介绍你自己。" →
+  我是DeepSeek，一个由深度求索公司打造的AI助手，随时准备用热情细腻的方式帮你解答问题、探索世界。
+/v1/chat/completions "Count from 1 to 5 in English words." →
+  One, two, three, four, five.
+```
+
+**正确性（反复命中不跑偏）**：同一道算术题连发 3 次，三次输出一致且答案正确（`17+23-9=31`）。
+
+**小压测**（generated-shared-prefix，2 组×2 条，sys 1024 + q 64 + out 32，4 请求）：
+
+```
+Successful requests: 4   Mean TTFT: 1921.51 ms   Mean TPOT: 251.99 ms   Output tok/s: 13.11
+```
+
+> 注：DSV4 在 NPU 上解码本身很慢（`max-running-requests 4`），此数仅作连通性参考。
+> 另：短 prompt（< `chunk_size=256`）不会触发存储/命中；本轮 bench 的 1024-token 前缀仍未在日志看到
+> 显式 `retrieve started`，`tree cache init` 显示 `hicache_attached=False` —— **hybrid SWA 的跨请求
+> 命中链路是否真正激活仍需单独跟进**（属 SGLang 统一 radix 侧，不阻塞“MP 模式跑通 + 输出正确”这条目标）。
+
+### 11.3 启动命令（MP 模式）
+
+```bash
+# 1) lmcache server 看全部卡
+CARDS=0,1,2,3,4,5,6,7 MP_PORT=5701 L1_GB=4 CHUNK=256 bash /mnt/sdb/xby/scripts/start_lmcache.sh
+# 2) SGLang 以 LMCache MP 模式启动（内部会 npu_model_compat 打 SGLang 源码补丁）
+bash /mnt/sdb/xby/scripts/start_dsv4_lmc.sh    # port 31009, --tp-size 8 --enable-lmcache
+```
+

@@ -15,7 +15,7 @@
 | 模型 | 纯 SGLang 基线 | LMCache MP 模式 | 说明 |
 |---|---|---|---|
 | **Qwen2.5-7B-Instruct** | ✅ 可用 | ✅ **可用（吐人话）** | 端到端打通，baseline vs LMC 均有 benchmark |
-| **DeepSeek-V4-Flash** | ✅ 可用（吐人话） | ⚠️ 适配中 | SGLang 原生服务已跑通；MP 模式已排掉 C4 布局卡点，仍差 C128 侧车池映射（见 §8） |
+| **DeepSeek-V4-Flash** | ✅ 可用（吐人话） | ✅ **MP 模式跑通（吐人话、输出正确）** | hybrid SWA 跨请求命中链路待跟进 |
 | **DeepSeek-V4.1-Flash** | ⛔ | ⛔ | TP8 OOM，需 TP16+attn-dp2；TP16 下初始化空转（待查） |
 | **GLM-5.3-Flash** | ⛔ | ⛔ | triton-ascend 编译 FLA/KDA kernel 失败（非本仓能补） |
 
