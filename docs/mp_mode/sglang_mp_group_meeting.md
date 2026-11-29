@@ -17,7 +17,7 @@
 | **Qwen2.5-7B-Instruct** | ✅ 可用 | ✅ **可用（吐人话）** | 端到端打通，baseline vs LMC 均有 benchmark |
 | **DeepSeek-V4-Flash** | ✅ 可用（吐人话） | ✅ **MP 模式跑通（吐人话、输出正确）** | hybrid SWA 跨请求命中链路待跟进 |
 | **DeepSeek-V4.1-Flash** | ⛔ | ⛔ | TP16+attn-dp2 权重可载（mem≥0.90）；但 V4.1 压缩档位为 1/2，NPU 后端只实现 4/128 → 需上游补 ratio-1/2 路径 |
-| **GLM-5.3-Flash** | ⛔ | ⛔ | triton-ascend 编译 FLA/KDA kernel 失败（非本仓能补） |
+| **GLM-5.3-Flash** | ⛔ | ⛔ | 默认走 Triton KDA 编译失败；本仓已加开关（`LMCACHE_ASCEND_GLM_ASCEND_KDA=1`）切原生 NPU KDA，越过了 triton+conv dtype，仍卡 `chunk_kda_fwd` 秩不匹配（需上游补形状归一化） |
 
 **性能主结论（Qwen2.5-7B，TP1，共享前缀负载 128 请求）**：
 
