@@ -9,12 +9,8 @@ from ._version import __version_tuple__ as __version_tuple__  # noqa: F401  # is
 from typing import Any
 import sys
 
-# First Party
-from lmcache_ascend._compat import import_init_logger
-
-# ``lmcache.logging`` moved to ``lmcache.v1.common.logging`` on LMCache dev;
-# 本文件在 ``import lmcache`` 中途首次执行，导入位置必须对两个版本都成立。
-init_logger = import_init_logger()
+# Third Party
+from lmcache.v1.common.logging import init_logger
 
 # NOTE: Must be manually edited per each version and
 # is also used by the test infrastructure.
@@ -115,27 +111,6 @@ def _patch_logical_block_size():
     install_overrides()
 
 
-def _patch_shape_desc_factory():
-    """Point upstream's descriptor factory at the plugin's PageBufferShapeDesc.
-
-    昇腾 ``c_ops`` 的 ``PageBufferShapeDesc`` 比上游同名的 ``lmcache_native``
-    结构多一个昇腾专有字段。LMCache dev 的工厂改为构造上游静态类后，内核按值
-    拷贝会越过上游结构体末尾读到未初始化内存，传输随即被
-    ``engine base offset is only valid for format 2`` 拒绝。该修复与推理引擎
-    无关，所以无条件安装。
-
-    本函数由模块导入激活逻辑调用，并委托
-    ``shape_desc_factory.install_plugin_shape_desc_factory`` 把工厂所在模块的
-    ``PageBufferShapeDesc`` 重新绑定到插件类。
-    """
-    # First Party
-    from lmcache_ascend.integration.shape_desc_factory import (
-        install_plugin_shape_desc_factory,
-    )
-
-    install_plugin_shape_desc_factory()
-
-
 def _patch_sglang_unified_layout_relay():
     """Arm the server-side relay of SGLang's unified KV registration.
 
@@ -195,15 +170,6 @@ if not LMCACHE_ASCEND_PATCHED:
 
     if _is_vllm_runtime():
         _patch_logical_block_size()
-
-    # Descriptors reach the Ascend kernels in every MP process, so this is
-    # armed unconditionally. 单独守卫：失败时内核仍会以原来的描述符错误暴露。
-    try:
-        _patch_shape_desc_factory()
-    except Exception as exc:  # noqa: BLE001
-        init_logger(__name__).warning(
-            "%s not installed: %s", "_patch_shape_desc_factory", exc
-        )
 
     # Engine-side patches need SGLang's own modules, which are only importable
     # in the serving process. 单独守卫：失败时连接器会以原来的构造错误暴露。

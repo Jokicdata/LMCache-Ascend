@@ -45,11 +45,9 @@ import contextvars
 import lmcache.lmcache_native as lmcache_native
 import msgspec.structs
 import torch
+from lmcache.v1.common.logging import init_logger
 
-# First Party
-from lmcache_ascend._compat import import_init_logger
-
-logger = import_init_logger()(__name__)
+logger = init_logger(__name__)
 
 # 上游对 SGLang 统一路径"一层一个 4 维张量"的判定结果（kv_size == 1）。
 _FLAT_FORMAT = lmcache_native.EngineKVFormat.NL_X_NB_BS_NH_HS

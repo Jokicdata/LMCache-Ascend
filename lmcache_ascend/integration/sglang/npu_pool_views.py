@@ -30,10 +30,10 @@ from typing import Any, Optional
 # Third Party
 import torch
 
-# First Party
-from lmcache_ascend._compat import import_init_logger
+# Third Party
+from lmcache.v1.common.logging import init_logger
 
-logger = import_init_logger()(__name__)
+logger = init_logger(__name__)
 
 # 打在包装方法上的标记，保证安装幂等。
 _PATCHED_FLAG = "_lmcache_ascend_npu_pool_views"
