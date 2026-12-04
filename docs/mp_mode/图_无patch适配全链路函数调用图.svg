@@ -1,0 +1,208 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2800" height="2300" viewBox="0 0 2800 2300">
+  <defs>
+    <linearGradient id="gl0" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#FAFAFA"/><stop offset="1" stop-color="#ECEFF1"/></linearGradient>
+    <linearGradient id="gl1" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#E8F5E9"/><stop offset="1" stop-color="#DCEDC8"/></linearGradient>
+    <linearGradient id="gl3" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#E3F2FD"/><stop offset="1" stop-color="#D0E7F9"/></linearGradient>
+    <linearGradient id="gl4" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#FFEBEE"/><stop offset="1" stop-color="#FFD9DE"/></linearGradient>
+    <linearGradient id="gl5" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#F3E5F5"/><stop offset="1" stop-color="#E8D5EC"/></linearGradient>
+    <linearGradient id="gl6" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#FFF8E1"/><stop offset="1" stop-color="#FFEFC4"/></linearGradient>
+    <linearGradient id="gl7" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#FFF3E0"/><stop offset="1" stop-color="#FFE2C2"/></linearGradient>
+    <linearGradient id="glg" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#FAFAFA"/><stop offset="1" stop-color="#EEEEEE"/></linearGradient>
+    <filter id="ds" x="-6%" y="-10%" width="112%" height="124%"><feDropShadow dx="1" dy="2" stdDeviation="2" flood-opacity="0.22"/></filter>
+    <marker id="aB" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="4.2" markerHeight="4.2" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#0D47A1"/></marker>
+    <marker id="aO" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="4.2" markerHeight="4.2" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#E65100"/></marker>
+    <marker id="aP" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="4.2" markerHeight="4.2" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#4A148C"/></marker>
+    <marker id="aG" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="4.2" markerHeight="4.2" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1B5E20"/></marker>
+  </defs>
+  <style>
+    text { font-family: 'Microsoft YaHei','Segoe UI',sans-serif; }
+    .ttl { font-size: 17px; font-weight: bold; }
+    .st  { font-size: 15px; font-weight: bold; fill: #ffffff; }
+    .fn  { font-family: Consolas,'Courier New',monospace; font-size: 12.5px; fill: #37474F; }
+    .fns { font-family: Consolas,'Courier New',monospace; font-size: 11.5px; fill: #546E7A; }
+    .lb  { font-family: Consolas,'Courier New',monospace; font-size: 12px; font-weight: bold; paint-order: stroke; stroke: #ffffff; stroke-width: 4px; stroke-linejoin: round; }
+    .lbB { fill: #0D47A1; } .lbO { fill: #E65100; } .lbP { fill: #4A148C; } .lbG { fill: #1B5E20; }
+  </style>
+  <rect width="2800" height="2300" fill="#ffffff"/>
+  <text x="70" y="42" font-size="28" font-weight="bold" fill="#212121">LMCache-Ascend 无 Patch 适配 · 全链路函数级调用图（初始化武装 + 冷请求 + 热请求）</text>
+  <text x="70" y="68" font-size="14" fill="#757575">SGLang 安装目录零改动·零 import·零 setattr ｜ 钩子只打在 LMCache 仓库自己的类上（8eb8fc8 + 净化版） ｜ 数字为 90.25 实测</text>
+
+  <!-- ======================= 泳道 ======================= -->
+  <rect x="60" y="90"  width="2680" height="105" fill="url(#gl0)" stroke="#78909C" rx="10"/>
+  <rect x="60" y="215" width="2680" height="150" fill="url(#gl1)" stroke="#43A047" rx="10"/>
+  <rect x="60" y="385" width="2680" height="300" fill="url(#gl1)" stroke="#43A047" rx="10"/>
+  <rect x="60" y="705" width="2680" height="290" fill="url(#gl3)" stroke="#1E88E5" rx="10"/>
+  <rect x="60" y="1015" width="2680" height="330" fill="url(#gl4)" stroke="#E53935" rx="10"/>
+  <rect x="60" y="1365" width="2680" height="250" fill="url(#gl5)" stroke="#8E24AA" rx="10"/>
+  <rect x="60" y="1635" width="2680" height="220" fill="url(#gl6)" stroke="#F9A825" rx="10"/>
+  <rect x="60" y="1875" width="2680" height="180" fill="url(#gl7)" stroke="#FB8C00" rx="10"/>
+  <rect x="60" y="2075" width="2680" height="210" fill="url(#glg)" stroke="#616161" rx="10"/>
+  <text x="76" y="114" class="ttl" fill="#546E7A">① 客户端 Client</text>
+  <text x="76" y="239" class="ttl" fill="#2E7D32">② SGLang HTTP / Tokenizer（引擎进程 A）</text>
+  <text x="76" y="409" class="ttl" fill="#2E7D32">③ SGLang Scheduler + NPU ModelRunner（引擎进程 A · 继续）</text>
+  <text x="76" y="729" class="ttl" fill="#1565C0">④ LMCache 引擎侧 Connector（LMCache 的类 · 运行在进程 A · 被红钩子包装）</text>
+  <text x="76" y="1039" class="ttl" fill="#C62828">⑤ lmcache_ascend 钩子（本仓唯一我们写的代码 · 零 sglang import · 全部幂等）</text>
+  <text x="2270" y="1039" font-size="13" fill="#C62828" font-weight="bold">⚡ import lmcache ⇒ 自动武装 · 可重复 import</text>
+  <text x="76" y="1389" class="ttl" fill="#6A1B9A">⑥ lmcache server 进程（进程 B · gRPC :5556）</text>
+  <text x="76" y="1659" class="ttl" fill="#F57F17">⑦ 传输层 Transfer（进程 A/B 之间搬运 KV）</text>
+  <text x="76" y="1899" class="ttl" fill="#EF6C00">⑧ NPU 内核与存储（华为 CANN 地盘）</text>
+
+  <!-- ======================= L0 客户端 ======================= -->
+  <g filter="url(#ds)"><rect x="110" y="128" width="600" height="54" fill="#ffffff" stroke="#78909C" stroke-width="1.6" rx="9"/><rect x="110" y="128" width="600" height="22" fill="#78909C" rx="9"/><rect x="110" y="138" width="600" height="12" fill="#78909C"/><text x="122" y="144" class="st">客户端 Client</text><text x="122" y="163" class="fn">curl POST /v1/chat/completions</text><text x="122" y="178" class="fns">req1 冷（缓存空）/ req2 热（同 prompt 第 2 次）</text></g>
+  <g filter="url(#ds)"><rect x="760" y="128" width="560" height="54" fill="#ffffff" stroke="#78909C" stroke-width="1.6" rx="9"/><rect x="760" y="128" width="560" height="22" fill="#78909C" rx="9"/><rect x="760" y="138" width="560" height="12" fill="#78909C"/><text x="772" y="144" class="st">输入</text><text x="772" y="163" class="fn">4344 字中文 prompt → 2795 tokens</text><text x="772" y="178" class="fns">（DSV4 版：6240 字 → 3969 tokens）</text></g>
+  <g filter="url(#ds)"><rect x="1800" y="128" width="620" height="54" fill="#ffffff" stroke="#78909C" stroke-width="1.6" rx="9"/><rect x="1800" y="128" width="620" height="22" fill="#78909C" rx="9"/><rect x="1800" y="138" width="620" height="12" fill="#78909C"/><text x="1812" y="144" class="st">三进程部署鸟瞰</text><text x="1812" y="163" class="fn">A=SGLang 引擎(HTTP+Scheduler+Runner)</text><text x="1812" y="178" class="fns">B=lmcache server(:5556)  C=CANN 内核(进程内)</text></g>
+  <g filter="url(#ds)"><rect x="2500" y="128" width="240" height="54" fill="#ffffff" stroke="#2E7D32" stroke-width="2" rx="9"/><rect x="2500" y="128" width="240" height="22" fill="#2E7D32" rx="9"/><rect x="2500" y="138" width="240" height="12" fill="#2E7D32"/><text x="2512" y="144" class="st">响应</text><text x="2512" y="163" class="fn">ChatCompletion</text><text x="2512" y="178" class="fns">SSE 流式</text></g>
+
+  <!-- ======================= L1 HTTP/Tokenizer ======================= -->
+  <g filter="url(#ds)"><rect x="110" y="254" width="440" height="96" fill="#ffffff" stroke="#43A047" stroke-width="1.6" rx="9"/><rect x="110" y="254" width="440" height="24" fill="#43A047" rx="9"/><rect x="110" y="266" width="440" height="12" fill="#43A047"/><text x="122" y="271" class="st">sglang http_server.py</text><text x="122" y="292" class="fn">FastAPI 路由 /v1/chat/completions</text><text x="122" y="308" class="fn">await handle_request()</text><text x="122" y="324" class="fns">ChatCompletionRequest 解析</text></g>
+  <g filter="url(#ds)"><rect x="620" y="254" width="460" height="96" fill="#ffffff" stroke="#43A047" stroke-width="1.6" rx="9"/><rect x="620" y="254" width="460" height="24" fill="#43A047" rx="9"/><rect x="620" y="266" width="460" height="12" fill="#43A047"/><text x="632" y="271" class="st">OpenAIServingChat</text><text x="632" y="292" class="fn">handle_request()</text><text x="632" y="308" class="fn">apply chat template → messages</text><text x="632" y="324" class="fns">构建 GenerateReqInput</text></g>
+  <g filter="url(#ds)"><rect x="1160" y="254" width="500" height="96" fill="#ffffff" stroke="#43A047" stroke-width="1.6" rx="9"/><rect x="1160" y="254" width="500" height="24" fill="#43A047" rx="9"/><rect x="1160" y="266" width="500" height="12" fill="#43A047"/><text x="1172" y="271" class="st">TokenizerManager</text><text x="1172" y="292" class="fn">encode(): str → 2795 token ids</text><text x="1172" y="308" class="fn">_send_one_request() 入队</text><text x="1172" y="324" class="fns">asyncio → scheduler IPC</text></g>
+
+  <!-- ======================= L2 Scheduler 行1 ======================= -->
+  <g filter="url(#ds)"><rect x="110" y="424" width="460" height="108" fill="#ffffff" stroke="#43A047" stroke-width="1.6" rx="9"/><rect x="110" y="424" width="460" height="24" fill="#43A047" rx="9"/><rect x="110" y="436" width="460" height="12" fill="#43A047"/><text x="122" y="440" class="st">Scheduler.event_loop()</text><text x="122" y="462" class="fn">recv_requests() ← TokenizedGenerateReq</text><text x="122" y="478" class="fn">循环: recv → schedule → run → stream</text><text x="122" y="514" class="fns">每轮把完成 batch 的 token 流式回传 HTTP 层</text></g>
+  <g filter="url(#ds)"><rect x="640" y="424" width="560" height="108" fill="#ffffff" stroke="#43A047" stroke-width="1.6" rx="9"/><rect x="640" y="424" width="560" height="24" fill="#43A047" rx="9"/><rect x="640" y="436" width="560" height="12" fill="#43A047"/><text x="652" y="440" class="st">LMCacheUnifiedRadixCache（前缀树）</text><text x="652" y="462" class="fn">match_prefix(prompt_ids)</text><text x="652" y="478" class="fn">冷: 0 命中 → 全量 prefill</text><text x="652" y="494" class="fn">热: 2560 命中 → cached indices</text><text x="652" y="514" class="fns">先查本地 radix 树，再借 connector 问 LMCache</text></g>
+  <g filter="url(#ds)"><rect x="1280" y="424" width="520" height="108" fill="#ffffff" stroke="#43A047" stroke-width="1.6" rx="9"/><rect x="1280" y="424" width="520" height="24" fill="#43A047" rx="9"/><rect x="1280" y="436" width="520" height="12" fill="#43A047"/><text x="1292" y="440" class="st">schedule_batch() → PrefillBatch</text><text x="1292" y="462" class="fn">冷: #new-token 2795</text><text x="1292" y="478" class="fn">热: #new-token 95, #cached 2560</text><text x="1292" y="514" class="fns">DSV4 chunked prefill 每 chunk 4096</text></g>
+  <g filter="url(#ds)"><rect x="1880" y="424" width="560" height="108" fill="#ffffff" stroke="#43A047" stroke-width="1.6" rx="9"/><rect x="1880" y="424" width="560" height="24" fill="#43A047" rx="9"/><rect x="1880" y="436" width="560" height="12" fill="#43A047"/><text x="1892" y="440" class="st">NPUModelRunner.forward()</text><text x="1892" y="462" class="fn">forward_batch_generation(prefill_batch)</text><text x="1892" y="478" class="fn">只算新 token，命中段用缓存</text><text x="1892" y="514" class="fns">昇腾 attention 内核照常读池本体（零拷贝）</text></g>
+  <!-- L2 行2: 池 -->
+  <g filter="url(#ds)"><rect x="110" y="552" width="640" height="118" fill="#ffffff" stroke="#43A047" stroke-width="1.6" rx="9"/><rect x="110" y="552" width="640" height="24" fill="#66BB6A" rx="9"/><rect x="110" y="564" width="640" height="12" fill="#66BB6A"/><text x="122" y="568" class="st">NPUMHATokenToKVPool（Qwen3-8B 的池）</text><text x="122" y="592" class="fn">k_buffer [36, 2053, 128, 8, 128] · v 同形</text><text x="122" y="608" class="fn">page_size=128 · 36 层堆叠成一张大张量</text><text x="122" y="624" class="fns">36=层数 2053=块数 128=页大小 8=KV头 128=头维</text><text x="122" y="654" class="fns">池对象零属性修改：钩子只产出 view，内核读的还是本体</text></g>
+  <g filter="url(#ds)"><rect x="830" y="552" width="700" height="118" fill="#ffffff" stroke="#43A047" stroke-width="1.6" rx="9"/><rect x="830" y="552" width="700" height="24" fill="#66BB6A" rx="9"/><rect x="830" y="564" width="700" height="12" fill="#66BB6A"/><text x="842" y="568" class="st">DSV4-Flash KV 池（TP8 · MLA 族）</text><text x="842" y="592" class="fn">127 tensors · kv_pools 侧车字典</text><text x="842" y="608" class="fn">C4 KV (257,128,1,256) / idx (257,128,1,33)</text><text x="842" y="624" class="fn">SWA KV (26,128,1,512) 等 5 kernel groups</text><text x="842" y="654" class="fns">由 _looks_like_mla_family() 属性探测识别（零 sglang import）</text></g>
+  <g filter="url(#ds)"><rect x="1610" y="552" width="490" height="118" fill="#ffffff" stroke="#43A047" stroke-width="1.6" rx="9"/><rect x="1610" y="552" width="490" height="24" fill="#66BB6A" rx="9"/><rect x="1610" y="564" width="490" height="12" fill="#66BB6A"/><text x="1622" y="568" class="st">alloc_token_slots()</text><text x="1622" y="592" class="fn">命中段直接复用池内 slot</text><text x="1622" y="608" class="fns">（KV 已在池中 → 不重算 attention）</text><text x="1622" y="654" class="fns">热请求省掉的正是这段计算</text></g>
+
+  <!-- ======================= L3 Connector 行1 ======================= -->
+  <g filter="url(#ds)"><rect x="110" y="744" width="620" height="114" fill="#ffffff" stroke="#1E88E5" stroke-width="1.8" rx="9"/><rect x="110" y="744" width="620" height="24" fill="#1E88E5" rx="9"/><rect x="110" y="756" width="620" height="12" fill="#1E88E5"/><text x="122" y="760" class="st">SGLangUnifiedKVAdapter（LMCache 的类·红钩子包装）</text><text x="122" y="784" class="fn">get_num_new_matched_tokens() → poll_lookup</text><text x="122" y="800" class="fn">start_load_kv() / save_kv_layer()</text><text x="122" y="816" class="fn">wait_for_layer_load()</text><text x="122" y="844" class="fns">名字带 SGLang 但它是 LMCache 仓库的类：包装它 ≠ 改 SGLang</text></g>
+  <g filter="url(#ds)"><rect x="800" y="744" width="660" height="114" fill="#ffffff" stroke="#1E88E5" stroke-width="1.8" rx="9"/><rect x="800" y="744" width="660" height="24" fill="#1E88E5" rx="9"/><rect x="800" y="756" width="660" height="12" fill="#1E88E5"/><text x="812" y="760" class="st">UnifiedLMCacheMPConnector</text><text x="812" y="784" class="fn">__init__ → create_cache_context()  ★③a 触发点</text><text x="812" y="800" class="fn">register_kv_cache(127 tensors) ← 一次性注册</text><text x="812" y="816" class="fn">submit_lookup() / poll_lookup() / submit_store()</text><text x="812" y="844" class="fns">init 时把引擎池张量交给红钩子切分/压平再注册给 server</text></g>
+  <g filter="url(#ds)"><rect x="1540" y="744" width="520" height="114" fill="#ffffff" stroke="#1E88E5" stroke-width="1.8" rx="9"/><rect x="1540" y="744" width="520" height="24" fill="#1E88E5" rx="9"/><rect x="1540" y="756" width="520" height="12" fill="#1E88E5"/><text x="1552" y="760" class="st">lmcache_unified_radix_cache</text><text x="1552" y="784" class="fn">_submit_store(): 848 异步存任务</text><text x="1552" y="800" class="fn">以 (session_id, token_ids) 为 key</text><text x="1552" y="844" class="fns">prefill 完成后触发，存的是钩子产出的切分视图</text></g>
+  <!-- L3 行2 -->
+  <g filter="url(#ds)"><rect x="110" y="884" width="620" height="100" fill="#ffffff" stroke="#1E88E5" stroke-width="1.8" rx="9"/><rect x="110" y="884" width="620" height="22" fill="#1E88E5" rx="9"/><rect x="110" y="895" width="620" height="11" fill="#1E88E5"/><text x="122" y="899" class="st">kv_wrap.py</text><text x="122" y="921" class="fn">Wrapping 72/127 KV cache tensors for IPC</text><text x="122" y="937" class="fns">张量 → IPC handle（server 进程直读显存用）</text><text x="122" y="960" class="fns">Qwen 72 = 36 层×(K,V)；DSV4 127 全注册</text></g>
+  <g filter="url(#ds)"><rect x="800" y="884" width="660" height="100" fill="#ffffff" stroke="#1E88E5" stroke-width="1.8" rx="9"/><rect x="800" y="884" width="660" height="22" fill="#1E88E5" rx="9"/><rect x="800" y="895" width="660" height="11" fill="#1E88E5"/><text x="812" y="899" class="st">gRPC 客户端 stub</text><text x="812" y="921" class="fn">→ lmcache server 127.0.0.1:5556</text><text x="812" y="937" class="fns">注册(init 一次) / store / lookup(每请求)</text><text x="812" y="960" class="fns">唯一跨进程通道</text></g>
+  <g filter="url(#ds)"><rect x="1540" y="884" width="520" height="100" fill="#ffffff" stroke="#1E88E5" stroke-width="1.8" rx="9"/><rect x="1540" y="884" width="520" height="22" fill="#1E88E5" rx="9"/><rect x="1540" y="895" width="520" height="11" fill="#1E88E5"/><text x="1552" y="899" class="st">跨进程协议</text><text x="1552" y="921" class="fn">LookupMsg / StoreMsg</text><text x="1552" y="937" class="fn">transfer_mode = lmcache_driven</text><text x="1552" y="960" class="fns">server 主动按 IPC handle 读引擎显存</text></g>
+
+  <!-- ======================= L4 引擎侧钩子 ======================= -->
+  <text x="120" y="1078" font-size="13.5" font-weight="bold" fill="#C62828">❶ 引擎进程侧 — npu_pool_views.py（包装 LMCache 的 SGLangUnifiedKVAdapter._resolve_pool_tensors 等，不碰 SGLang）</text>
+  <g filter="url(#ds)"><rect x="110" y="1088" width="420" height="112" fill="#ffffff" stroke="#E53935" stroke-width="2.2" rx="9"/><rect x="110" y="1088" width="420" height="24" fill="#E53935" rx="9"/><rect x="110" y="1100" width="420" height="12" fill="#E53935"/><text x="122" y="1104" class="st">②a stacked_pool_views()</text><text x="122" y="1126" class="fn">k_buffer[36,2053,128,8,128]</text><text x="122" y="1142" class="fn">→ 36 × [262784, 8, 128] 零拷贝 view</text><text x="122" y="1158" class="fn">→ 36 对 (K_i, V_i) 槽原生配对</text><text x="122" y="1186" class="fns">Qwen 专用：把堆叠大张量逐层切开</text></g>
+  <g filter="url(#ds)"><rect x="590" y="1088" width="420" height="112" fill="#ffffff" stroke="#E53935" stroke-width="2.2" rx="9"/><rect x="590" y="1088" width="420" height="24" fill="#E53935" rx="9"/><rect x="590" y="1100" width="420" height="12" fill="#E53935"/><text x="602" y="1104" class="st">②b _fold_dsv4_full_page_rows()</text><text x="602" y="1126" class="fn">C4 池 (257,32,1,512)</text><text x="602" y="1142" class="fn">→ fold 压平 (257, 16384)</text><text x="602" y="1158" class="fns">多维平面 → 页原生 2-D</text><text x="602" y="1186" class="fns">DSV4 专用：一行 = 一个整页</text></g>
+  <g filter="url(#ds)"><rect x="1070" y="1088" width="440" height="112" fill="#ffffff" stroke="#E53935" stroke-width="2.2" rx="9"/><rect x="1070" y="1088" width="440" height="24" fill="#E53935" rx="9"/><rect x="1070" y="1100" width="440" height="12" fill="#E53935"/><text x="1082" y="1104" class="st">②c _resolve_dsv4_full_page_tensors()</text><text x="1082" y="1126" class="fn">剔除 C128 侧车池 (0.25, 17)</text><text x="1082" y="1142" class="fn">rows 17 &lt; required 257 → 必崩</text><text x="1082" y="1158" class="fns">地址空间与 full 池不对齐</text><text x="1082" y="1186" class="fns">只注册 FULL 页对齐的张量</text></g>
+  <g filter="url(#ds)"><rect x="1600" y="1088" width="400" height="112" fill="#ffffff" stroke="#E53935" stroke-width="2.2" rx="9"/><rect x="1600" y="1088" width="400" height="24" fill="#E53935" rx="9"/><rect x="1600" y="1100" width="400" height="12" fill="#E53935"/><text x="1612" y="1104" class="st">②d _validate_page_native_tensors()</text><text x="1612" y="1126" class="fn">校验前先压平</text><text x="1612" y="1142" class="fns">上游校验器遇多维平面会因</text><text x="1612" y="1158" class="fns">行尺寸歧义误报 → 钩子兜底</text><text x="1612" y="1186" class="fns">失败 → 原样交回，不掩盖问题</text></g>
+  <g filter="url(#ds)"><rect x="2060" y="1088" width="460" height="112" fill="#ffffff" stroke="#E53935" stroke-width="2.2" rx="9"/><rect x="2060" y="1088" width="460" height="24" fill="#E53935" rx="9"/><rect x="2060" y="1100" width="460" height="12" fill="#E53935"/><text x="2072" y="1104" class="st">_looks_like_mla_family()</text><text x="2072" y="1126" class="fn">kv_buffer/kv_pools 有值 → MLA</text><text x="2072" y="1142" class="fn">k_buffer 有值 → MHA 继续切层</text><text x="2072" y="1158" class="fns">纯属性探测（duck typing）</text><text x="2072" y="1186" class="fns">本仓对 sglang 零 import 的关键</text></g>
+  <text x="120" y="1236" font-size="13.5" font-weight="bold" fill="#C62828">❷ server 进程侧 — unified_layout_relay.py + __init__.py（包装 LMCache 的 npu.cache_context / NpuDeviceSpec，同样不碰 SGLang）</text>
+  <g filter="url(#ds)"><rect x="110" y="1246" width="480" height="94" fill="#ffffff" stroke="#E53935" stroke-width="2.2" rx="9"/><rect x="110" y="1246" width="480" height="24" fill="#E53935" rx="9"/><rect x="110" y="1258" width="480" height="12" fill="#E53935"/><text x="122" y="1262" class="st">③a create_cache_context_with_relay()</text><text x="122" y="1284" class="fn">包装 cache_context 构造</text><text x="122" y="1300" class="fns">首次构造瞬间注入 relay 元数据</text><text x="122" y="1328" class="fns">引擎进程由连接器 __init__ 触发（★）</text></g>
+  <g filter="url(#ds)"><rect x="650" y="1246" width="560" height="94" fill="#ffffff" stroke="#E53935" stroke-width="2.2" rx="9"/><rect x="650" y="1246" width="560" height="24" fill="#E53935" rx="9"/><rect x="650" y="1258" width="560" height="12" fill="#E53935"/><text x="662" y="1262" class="st">③b _RelayAwareKVLayerGroupsManager</text><text x="662" y="1284" class="fn">discover: 127 张量 → 5 kernel groups</text><text x="662" y="1300" class="fn">→ 0 (K,V) + 127 opaque planes</text><text x="662" y="1328" class="fns">server 进程里发生（发现/判型/重排）</text></g>
+  <g filter="url(#ds)"><rect x="1270" y="1246" width="480" height="94" fill="#ffffff" stroke="#E53935" stroke-width="2.2" rx="9"/><rect x="1270" y="1246" width="480" height="24" fill="#E53935" rx="9"/><rect x="1270" y="1258" width="480" height="12" fill="#E53935"/><text x="1282" y="1262" class="st">③c detect_with_relay()</text><text x="1282" y="1284" class="fn">relay 子类透传给 server 判型</text><text x="1282" y="1300" class="fns">保证 server 看到的是压平后的布局</text><text x="1282" y="1328" class="fns">而非昇腾原始多维侧车布局</text></g>
+  <g filter="url(#ds)"><rect x="1830" y="1246" width="690" height="94" fill="#ffffff" stroke="#E53935" stroke-width="2.2" rx="9"/><rect x="1830" y="1246" width="690" height="24" fill="#E53935" rx="9"/><rect x="1830" y="1258" width="690" height="12" fill="#E53935"/><text x="1842" y="1262" class="st">① _seed_partial_lmcache_device_ops() + __init__.py 激活</text><text x="1842" y="1284" class="fn">import lmcache 瞬间自动武装全部钩子（两个进程各一次）</text><text x="1842" y="1300" class="fn">解决 import lmcache 半初始化窗口的时序问题</text><text x="1842" y="1328" class="fns">幂等标记 _PATCHED_FLAG：重复 import 安全</text></g>
+
+  <!-- ======================= L5 server ======================= -->
+  <g filter="url(#ds)"><rect x="110" y="1404" width="500" height="104" fill="#ffffff" stroke="#8E24AA" stroke-width="1.8" rx="9"/><rect x="110" y="1404" width="500" height="24" fill="#8E24AA" rx="9"/><rect x="110" y="1416" width="500" height="12" fill="#8E24AA"/><text x="122" y="1420" class="st">lmcache server --port 5556</text><text x="122" y="1442" class="fn">gRPC · supported: lmcache_driven</text><text x="122" y="1458" class="fn">独立进程 · chunk-size 256 · LRU</text><text x="122" y="1484" class="fns">收注册 → 收 StoreMsg → 主动拉 KV 落盘</text></g>
+  <g filter="url(#ds)"><rect x="680" y="1404" width="560" height="104" fill="#ffffff" stroke="#8E24AA" stroke-width="1.8" rx="9"/><rect x="680" y="1404" width="560" height="24" fill="#8E24AA" rx="9"/><rect x="680" y="1416" width="560" height="12" fill="#8E24AA"/><text x="692" y="1420" class="st">normalize_and_discover_per_layer_formats()</text><text x="692" y="1442" class="fn">EngineKVFormat 判型（LMCache 上游函数）</text><text x="692" y="1458" class="fn">昇腾内核只收格式 2/13/16/17</text><text x="692" y="1484" class="fns">其他格式 → 布尔歧义/不支持 → 起不来</text></g>
+  <g filter="url(#ds)"><rect x="1320" y="1404" width="620" height="104" fill="#ffffff" stroke="#8E24AA" stroke-width="1.8" rx="9"/><rect x="1320" y="1404" width="620" height="24" fill="#8E24AA" rx="9"/><rect x="1320" y="1416" width="620" height="12" fill="#8E24AA"/><text x="1332" y="1420" class="st">relay 重排（③b 产物生效）</text><text x="1332" y="1442" class="fn">扁平注册重排: K/V 元组(16) / 不透明平面(17)</text><text x="1332" y="1458" class="fn">127 tensors → 0 (K,V) + 127 planes</text><text x="1332" y="1484" class="fns">Qwen: 72 → 36 对 (K,V)=fmt16（fmt2 也可）</text></g>
+  <g filter="url(#ds)"><rect x="2020" y="1404" width="560" height="104" fill="#ffffff" stroke="#8E24AA" stroke-width="1.8" rx="9"/><rect x="2020" y="1404" width="560" height="24" fill="#8E24AA" rx="9"/><rect x="2020" y="1416" width="560" height="12" fill="#8E24AA"/><text x="2032" y="1420" class="st">StorageManager</text><text x="2032" y="1442" class="fn">L1 8GB (NPU 显存) · L2 磁盘</text><text x="2032" y="1458" class="fn">Prefetch L1+L2: 10/10 keys 1.4ms</text><text x="2032" y="1484" class="fns">LRU 淘汰 · chunk 256 对齐页</text></g>
+
+  <!-- ======================= L6 传输 ======================= -->
+  <g filter="url(#ds)"><rect x="110" y="1674" width="620" height="112" fill="#ffffff" stroke="#F9A825" stroke-width="1.8" rx="9"/><rect x="110" y="1674" width="620" height="24" fill="#F9A825" rx="9"/><rect x="110" y="1686" width="620" height="12" fill="#F9A825"/><text x="122" y="1690" class="st">lmcache_driven_transfer.py</text><text x="122" y="1712" class="fn">Stored 2560/2560 in 0.006s（Qwen 实测）</text><text x="122" y="1728" class="fn">Stored 2816/2816 in 0.005s（DSV4 实测）</text><text x="122" y="1746" class="fns">块级 KV 搬运任务 · 按 IPC handle 直读引擎显存</text><text x="122" y="1774" class="fns">StoreMsg 到达 → 组 batch → 调用下面的内核</text></g>
+  <g filter="url(#ds)"><rect x="800" y="1674" width="640" height="112" fill="#ffffff" stroke="#F9A825" stroke-width="1.8" rx="9"/><rect x="800" y="1674" width="640" height="24" fill="#F9A825" rx="9"/><rect x="800" y="1686" width="640" height="12" fill="#F9A825"/><text x="812" y="1690" class="st">multi_layer_block_kv_transfer</text><text x="812" y="1712" class="fn">昇腾 C++ 算子（lmcache_ascend.c_ops）</text><text x="812" y="1728" class="fn">AICore 执行 · 多层一次搬完</text><text x="812" y="1746" class="fns">本仓编译产物 · LMCache 经 device_ops 官方接口调用</text><text x="812" y="1774" class="fns">这是唯一有官方插件 API 的层（lmcache_ascend.ops）</text></g>
+  <g filter="url(#ds)"><rect x="1520" y="1674" width="640" height="112" fill="#ffffff" stroke="#F9A825" stroke-width="1.8" rx="9"/><rect x="1520" y="1674" width="640" height="24" fill="#F9A825" rx="9"/><rect x="1520" y="1686" width="640" height="12" fill="#F9A825"/><text x="1532" y="1690" class="st">_rows_per_block()</text><text x="1532" y="1712" class="fn">UB 槽约束: AlignUp32(payload) ≤ ub_segment</text><text x="1532" y="1728" class="fn">64KB~2MB 多维平面 → 切行</text><text x="1532" y="1746" class="fns">一行 = 一个队列槽：(257,128,1,256) 每行一槽</text><text x="1532" y="1774" class="fns">payload 超槽 → 拒绝（C128 池被剔除的根因）</text></g>
+  <g filter="url(#ds)"><rect x="2240" y="1674" width="370" height="112" fill="#ffffff" stroke="#F9A825" stroke-width="1.8" rx="9"/><rect x="2240" y="1674" width="370" height="24" fill="#F9A825" rx="9"/><rect x="2240" y="1686" width="370" height="12" fill="#F9A825"/><text x="2252" y="1690" class="st">transfer 回填</text><text x="2252" y="1712" class="fn">命中 KV 拉回引擎</text><text x="2252" y="1728" class="fns">lookup 命中后反向执行：</text><text x="2252" y="1746" class="fns">L1/L2 → IPC 写回引擎 HBM</text><text x="2252" y="1774" class="fns">wait_for_layer_load 等它完成</text></g>
+
+  <!-- ======================= L7 NPU ======================= -->
+  <g filter="url(#ds)"><rect x="110" y="1911" width="840" height="108" fill="#ffffff" stroke="#FB8C00" stroke-width="1.8" rx="9"/><rect x="110" y="1911" width="840" height="24" fill="#FB8C00" rx="9"/><rect x="110" y="1923" width="840" height="12" fill="#FB8C00"/><text x="122" y="1935" class="st">HBM：KV 页驻留</text><text x="122" y="1957" class="fn">k_buffer 本体不动 · 池零属性修改</text><text x="122" y="1973" class="fns">零拷贝 view：钩子切的是"视角"，数据一个字节没搬动</text><text x="122" y="2002" class="fns">注意力内核照常按 [块,页,头,维] 读本体 → 功能零风险</text></g>
+  <g filter="url(#ds)"><rect x="1050" y="1911" width="900" height="108" fill="#ffffff" stroke="#FB8C00" stroke-width="1.8" rx="9"/><rect x="1050" y="1911" width="900" height="24" fill="#FB8C00" rx="9"/><rect x="1050" y="1923" width="900" height="12" fill="#FB8C00"/><text x="1062" y="1935" class="st">UB 队列槽 + 达芬奇 AICore</text><text x="1062" y="1957" class="fn">一行一槽 · 双缓冲流水</text><text x="1062" y="1973" class="fns">bf16 KV / int8~int4 index 数据流 · 5 kernel groups 各自跑</text><text x="1062" y="2002" class="fns">.EngineKVFormat 2/13/16/17 之外的格式在硬件层就不被接受</text></g>
+
+  <!-- ======================= 冷请求流（蓝实线） ======================= -->
+  <path d="M410,182 V254" stroke="#0D47A1" stroke-width="2.5" fill="none" marker-end="url(#aB)"/>
+  <text x="420" y="222" class="lb lbB">① POST</text>
+  <path d="M550,302 H620" stroke="#0D47A1" stroke-width="2.5" fill="none" marker-end="url(#aB)"/>
+  <text x="552" y="292" class="lb lbB">handle_request()</text>
+  <path d="M1080,302 H1160" stroke="#0D47A1" stroke-width="2.5" fill="none" marker-end="url(#aB)"/>
+  <text x="1082" y="292" class="lb lbB">tokenize</text>
+  <path d="M1410,350 V375 H340 V424" stroke="#0D47A1" stroke-width="2.5" fill="none" marker-end="url(#aB)"/>
+  <text x="700" y="368" class="lb lbB">② send_to_scheduler()（2795 ids）</text>
+  <path d="M570,478 H640" stroke="#0D47A1" stroke-width="2.5" fill="none" marker-end="url(#aB)"/>
+  <text x="540" y="468" class="lb lbB">match_prefix</text>
+  <path d="M1200,478 H1280" stroke="#0D47A1" stroke-width="2.5" fill="none" marker-end="url(#aB)"/>
+  <text x="1195" y="468" class="lb lbB">冷:miss</text>
+  <path d="M1800,478 H1880" stroke="#0D47A1" stroke-width="2.5" fill="none" marker-end="url(#aB)"/>
+  <text x="1788" y="468" class="lb lbB">new 2795(冷)/95(热)</text>
+  <path d="M2160,532 V700 H420 V744" stroke="#0D47A1" stroke-width="2.5" fill="none" marker-end="url(#aB)"/>
+  <text x="900" y="694" class="lb lbB">③ save_kv_layer()（forward 完逐层存）</text>
+  <path d="M730,801 H800" stroke="#0D47A1" stroke-width="2.5" fill="none" marker-end="url(#aB)"/>
+  <text x="728" y="791" class="lb lbB">KVConnector 接口</text>
+  <path d="M1460,801 H1540" stroke="#0D47A1" stroke-width="2.5" fill="none" marker-end="url(#aB)"/>
+  <text x="1450" y="791" class="lb lbB">_submit_store</text>
+  <path d="M1800,858 V871 H420 V884" stroke="#0D47A1" stroke-width="2.5" fill="none" marker-end="url(#aB)"/>
+  <text x="1000" y="866" class="lb lbB">④ 异步存任务</text>
+  <path d="M730,934 H800" stroke="#0D47A1" stroke-width="2.5" fill="none" marker-end="url(#aB)"/>
+  <text x="715" y="924" class="lb lbB">wrap 72/127</text>
+  <path d="M1460,934 H1540" stroke="#0D47A1" stroke-width="2.5" fill="none" marker-end="url(#aB)"/>
+  <text x="1452" y="924" class="lb lbB">StoreMsg</text>
+  <path d="M1800,984 V1000 H2660 V1382 H1630 V1404" stroke="#0D47A1" stroke-width="2.5" fill="none" marker-end="url(#aB)"/>
+  <text x="2540" y="1150" class="lb lbB" transform="rotate(90 2608,1150)">⑤ gRPC: register(init 一次)+store(每请求)</text>
+  <path d="M610,1456 H680" stroke="#0D47A1" stroke-width="2.5" fill="none" marker-end="url(#aB)"/>
+  <path d="M1240,1456 H1320" stroke="#0D47A1" stroke-width="2.5" fill="none" marker-end="url(#aB)"/>
+  <path d="M1940,1456 H2020" stroke="#0D47A1" stroke-width="2.5" fill="none" marker-end="url(#aB)"/>
+  <text x="1225" y="1446" class="lb lbB">判型重排</text>
+  <path d="M1630,1508 V1625 H420 V1674" stroke="#0D47A1" stroke-width="2.5" fill="none" marker-end="url(#aB)"/>
+  <text x="800" y="1619" class="lb lbB">⑥ transfer 任务（server 主动拉）</text>
+  <path d="M730,1730 H800" stroke="#0D47A1" stroke-width="2.5" fill="none" marker-end="url(#aB)"/>
+  <path d="M1440,1730 H1520" stroke="#0D47A1" stroke-width="2.5" fill="none" marker-end="url(#aB)"/>
+  <text x="1400" y="1720" class="lb lbB">UB 切行</text>
+  <path d="M420,1786 V1911" stroke="#0D47A1" stroke-width="2.5" fill="none" marker-end="url(#aB)"/>
+  <text x="430" y="1862" class="lb lbB">⑦ HBM 写入</text>
+  <path d="M1840,1786 V1865 H1500 V1911" stroke="#0D47A1" stroke-width="2.5" fill="none" marker-end="url(#aB)"/>
+  <text x="1855" y="1855" class="lb lbB">AICore 执行</text>
+
+  <!-- ======================= 热请求流（橙虚线） ======================= -->
+  <path d="M920,532 V545 H790 V695 H1130 V744" stroke="#E65100" stroke-width="2.5" fill="none" stroke-dasharray="10,6" marker-end="url(#aO)"/>
+  <text x="778" y="690" class="lb lbO" transform="rotate(-90 836,640)">get_num_new_matched_tokens() → lookup 2560</text>
+  <path d="M1380,858 V871 H2700 V1390 H2300 V1404" stroke="#E65100" stroke-width="2.5" fill="none" stroke-dasharray="10,6" marker-end="url(#aO)"/>
+  <text x="2636" y="1150" class="lb lbO" transform="rotate(90 2636,1150)">poll_lookup / submit_store</text>
+  <path d="M2300,1508 V1674" stroke="#E65100" stroke-width="2.5" fill="none" stroke-dasharray="10,6" marker-end="url(#aO)"/>
+  <text x="2310" y="1600" class="lb lbO">命中页定位</text>
+  <path d="M2650,1674 V1000 H1130 V984" stroke="#E65100" stroke-width="2.5" fill="none" stroke-dasharray="10,6" marker-end="url(#aO)"/>
+  <text x="1500" y="995" class="lb lbO">⑧ KV 回填 gRPC → 写回引擎 HBM</text>
+  <path d="M1100,884 V858" stroke="#E65100" stroke-width="2.5" fill="none" stroke-dasharray="10,6" marker-end="url(#aO)"/>
+  <text x="1112" y="875" class="lb lbO">poll 结果</text>
+  <path d="M1100,744 V700 H2160 V532" stroke="#E65100" stroke-width="2.5" fill="none" stroke-dasharray="10,6" marker-end="url(#aO)"/>
+  <text x="1400" y="693" class="lb lbO">wait_for_layer_load ✓ → 命中 2560，仅 prefill 95</text>
+
+  <!-- ======================= 响应流（绿粗线） ======================= -->
+  <path d="M330,254 V205 H2620 V186" stroke="#1B5E20" stroke-width="3" fill="none" marker-end="url(#aG)"/>
+  <text x="1500" y="199" class="lb lbG">⑨ SSE 流式响应（decode token 逐个回传）</text>
+
+  <!-- ======================= 初始化流（紫点线） ======================= -->
+  <path d="M2175,1246 V1200" stroke="#4A148C" stroke-width="2.2" fill="none" stroke-dasharray="2,7" marker-end="url(#aP)"/>
+  <text x="2190" y="1232" class="lb lbP">武装 ②a-d</text>
+  <path d="M1830,1294 H1750" stroke="#4A148C" stroke-width="2.2" fill="none" stroke-dasharray="2,7" marker-end="url(#aP)"/>
+  <text x="1755" y="1284" class="lb lbP">武装 ③a-c</text>
+  <path d="M2540,1246 V720 H1130 V744" stroke="#4A148C" stroke-width="2.2" fill="none" stroke-dasharray="2,7" marker-end="url(#aP)"/>
+  <text x="1850" y="713" class="lb lbP">③a 在连接器 __init__→create_cache_context() 首次生效</text>
+  <text x="2460" y="1240" class="lb lbP" text-anchor="end">import lmcache ⇒ 全钩子武装</text>
+
+  <!-- ======================= 图例 ======================= -->
+  <text x="80" y="2104" font-size="18" font-weight="bold" fill="#424242">图例 Legend</text>
+  <line x1="90" y1="2132" x2="190" y2="2132" stroke="#0D47A1" stroke-width="2.5" marker-end="url(#aB)"/>
+  <text x="205" y="2136" font-size="13" fill="#37474F">冷请求调用流（第 1 次，缓存空 → 全量 prefill + 存 KV）</text>
+  <line x1="90" y1="2164" x2="190" y2="2164" stroke="#E65100" stroke-width="2.5" stroke-dasharray="10,6" marker-end="url(#aO)"/>
+  <text x="205" y="2168" font-size="13" fill="#37474F">热请求命中流（同 prompt 第 2 次 → 命中 2560/2795，只 prefill 95）</text>
+  <line x1="90" y1="2196" x2="190" y2="2196" stroke="#4A148C" stroke-width="2.2" stroke-dasharray="2,7" marker-end="url(#aP)"/>
+  <text x="205" y="2200" font-size="13" fill="#37474F">初始化武装流（import lmcache 瞬间，两进程各一次，幂等）</text>
+  <line x1="90" y1="2228" x2="190" y2="2228" stroke="#1B5E20" stroke-width="3" marker-end="url(#aG)"/>
+  <text x="205" y="2232" font-size="13" fill="#37474F">响应返回流（SSE 流式）</text>
+  <rect x="900" y="2116" width="20" height="20" fill="#FFEBEE" stroke="#E53935" rx="4"/>
+  <text x="930" y="2131" font-size="13" fill="#37474F">lmcache_ascend 本仓钩子（唯一我们写的代码，包装 LMCache 的类）</text>
+  <rect x="900" y="2148" width="20" height="20" fill="#E8F5E9" stroke="#43A047" rx="4"/>
+  <text x="930" y="2163" font-size="13" fill="#37474F">SGLang（安装目录原样，零改动零 import）</text>
+  <rect x="900" y="2180" width="20" height="20" fill="#E3F2FD" stroke="#1E88E5" rx="4"/>
+  <text x="930" y="2195" font-size="13" fill="#37474F">LMCache 引擎侧类（原样安装，运行时被红钩子包装）</text>
+  <rect x="900" y="2212" width="20" height="20" fill="#F3E5F5" stroke="#8E24AA" rx="4"/>
+  <text x="930" y="2227" font-size="13" fill="#37474F">lmcache server 进程（原样安装）</text>
+  <rect x="1560" y="2116" width="20" height="20" fill="#FFF8E1" stroke="#F9A825" rx="4"/>
+  <text x="1590" y="2131" font-size="13" fill="#37474F">传输层（LMCache + 本仓 c_ops 算子）</text>
+  <rect x="1560" y="2148" width="20" height="20" fill="#FFF3E0" stroke="#FB8C00" rx="4"/>
+  <text x="1590" y="2163" font-size="13" fill="#37474F">NPU 内核与存储（CANN）</text>
+  <g><rect x="2050" y="2095" width="660" height="176" fill="#ffffff" stroke="#616161" stroke-width="1.5" rx="9"/>
+  <text x="2066" y="2120" font-size="15" font-weight="bold" fill="#212121">90.25 实测数字（Qwen3-8B TP1 / DSV4-Flash TP8）</text>
+  <text x="2066" y="2144" font-size="12.5" fill="#37474F" font-family="Consolas,monospace">Qwen:  Stored 2560/2560 in 0.006s · 热命中 2688/2795</text>
+  <text x="2066" y="2164" font-size="12.5" fill="#37474F" font-family="Consolas,monospace">DSV4:  Stored 2816/2816 in 0.005s · 热命中 3968/3969</text>
+  <text x="2066" y="2184" font-size="12.5" fill="#37474F" font-family="Consolas,monospace">bench:  Qwen 675 tok/s · DSV4 TPOT 288ms</text>
+  <text x="2066" y="2204" font-size="12.5" fill="#37474F" font-family="Consolas,monospace">启动:  Qwen 45s · DSV4 165s（净化版实测）</text>
+  <text x="2066" y="2230" font-size="12" fill="#757575">详见《无patch版昇腾适配代码详解与全链路调用图解.md》第 6 章运行证据</text></g>
+</svg>

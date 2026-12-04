@@ -21,7 +21,8 @@ MLA 族的 NPU 池同样是堆叠张量，但昇腾内核不支持 SGLang 统一
 原有报错，而不是让它变成"能启动但每次传输都失败"。
 
 本补丁在 SGLang 引擎进程（scheduler）内生效，由插件激活逻辑在检测到
-SGLang 运行时安装。
+SGLang 运行时安装。它不导入 SGLang 的任何模块：对池的识别全部通过
+属性探测（duck typing），对 ``sglang`` 命名空间零依赖、零修改。
 """
 
 # Standard
@@ -58,12 +59,19 @@ def _per_layer_slot_native(
     return layers
 
 
-def _is_mla_family(kv_pool: Any) -> bool:
-    """池是否属于 MLA 族（``MLATokenToKVPool`` 及其 DSA / NPU 子类）。"""
-    # Third Party
-    from sglang.srt.mem_cache.memory_pool import MLATokenToKVPool
+def _looks_like_mla_family(kv_pool: Any) -> bool:
+    """池是否属于 MLA 族（潜变量或侧车结构，没有独立的 K / V buffer）。
 
-    return isinstance(kv_pool, MLATokenToKVPool)
+    纯属性探测，不导入 SGLang 模块：MLA 族要么有潜变量 ``kv_buffer``，
+    要么有压缩侧车字典 ``kv_pools``；MHA 族则有独立的 ``k_buffer`` /
+    ``v_buffer``。三者全无的怪池也按"不认识"处理（返回 True 不介入，
+    上游以原有错误暴露）。
+    """
+    if getattr(kv_pool, "kv_buffer", None) is not None:
+        return True
+    if getattr(kv_pool, "kv_pools", None) is not None:
+        return True
+    return getattr(kv_pool, "k_buffer", None) is None
 
 
 def stacked_pool_views(kv_pool: Any, page_size: int) -> Optional[tuple]:
@@ -76,13 +84,11 @@ def stacked_pool_views(kv_pool: Any, page_size: int) -> Optional[tuple]:
         kv_pool: SGLang 的 KV 池对象（``token_to_kv_pool_allocator.get_kvcache()``）。
         page_size: 引擎的页大小（token 数）。
     """
-    # MLA 池由上游通过 ``kv_buffer`` 识别；这里不介入。
-    if getattr(kv_pool, "kv_buffer", None) is not None:
+    # MLA 池由潜变量或侧车字典识别；这里不介入（duck typing，不 import sglang）。
+    if _looks_like_mla_family(kv_pool):
         return None
     # MLA 族的 NPU 池同样是堆叠张量，但昇腾内核不支持 SGLang 统一路径的 MLA
     # 格式（NL_X_NB_BS_HS）。不介入，保持上游构造连接器时的原有报错。
-    if _is_mla_family(kv_pool):
-        return None
     k_buffer = getattr(kv_pool, "k_buffer", None)
     v_buffer = getattr(kv_pool, "v_buffer", None)
     if not (isinstance(k_buffer, torch.Tensor) and isinstance(v_buffer, torch.Tensor)):

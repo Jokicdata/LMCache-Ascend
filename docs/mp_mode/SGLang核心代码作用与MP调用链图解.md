@@ -1,5 +1,9 @@
 # SGLang 核心适配代码作用与 MP 调用链图解（小白向）
 
+> **⚠️ 本文已过时（历史归档）。**
+> 文中描述的"7 个文件"路线包含 `npu_model_compat.py`（直接修改 SGLang 源文件）、`_compat.py`、`shape_desc_factory.py`，这些已在 commit `8eb8fc8` 全部删除；后续又删除了死代码 `sglang_adapter.py`。当前适配为**纯运行时钩子**：SGLang 安装目录零改动、零 import、零 setattr，所有钩子只打在 LMCache 仓库自己的类上。
+> **请阅读现行文档：《无patch版昇腾适配代码详解与全链路调用图解.md》**（本文仅作旧路线参考）。
+
 > 本文面向第一次接触 LMCache-Ascend 的读者，用大白话讲清楚：**我们到底改了哪些代码、每一段代码是干什么的、以及"没接 LMCache"和"接了 LMCache MP mode"两次请求分别是怎么一步步跑起来的。**
 >
 > 适用对象：DeepSeek-V4 与 Qwen2.5B 这两个已经跑通的模型。GLM-5.3、DeepSeek-V4.1 的未成功尝试**不在本文范围内**。
