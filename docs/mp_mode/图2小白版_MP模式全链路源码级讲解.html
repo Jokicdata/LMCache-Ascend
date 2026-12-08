@@ -1,0 +1,605 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #ffffff; font-family: 'Microsoft YaHei','Segoe UI',sans-serif; }
+  .wrap { width: 1560px; margin: 0 auto; padding: 30px 20px 40px; background: #fff; }
+  .title { font-size: 30px; font-weight: bold; color: #4A148C; }
+  .subtitle { font-size: 14px; color: #607D8B; margin: 8px 0 4px; }
+  .legend { display: flex; gap: 14px; margin: 16px 0 26px; flex-wrap: wrap; }
+  .lg { font-size: 12.5px; padding: 5px 12px; border-radius: 14px; color: #fff; font-weight: bold; }
+  .lgC { background:#546E7A; } .lgE { background:#1565C0; } .lgL { background:#00695C; }
+  .lgM { background:#2E7D32; } .lgN { background:#6A1B9A; } .lgK { background:#37474F; }
+
+  .card { border: 2.5px solid #90A4AE; border-radius: 12px; margin-bottom: 18px; background: #fff; overflow: hidden;
+          box-shadow: 0 2px 8px rgba(0,0,0,0.10); }
+  .chead { display: flex; align-items: center; gap: 14px; padding: 12px 18px; }
+  .chead.blue { background: linear-gradient(90deg,#E3F2FD,#BBDEFB); border-bottom: 2px solid #64B5F6; }
+  .chead.green { background: linear-gradient(90deg,#E8F5E9,#C8E6C9); border-bottom: 2px solid #81C784; }
+  .chead.orange { background: linear-gradient(90deg,#FFF3E0,#FFE0B2); border-bottom: 2px solid #FFB74D; }
+  .chead.red { background: linear-gradient(90deg,#FFEBEE,#FFCDD2); border-bottom: 2px solid #EF9A9A; }
+  .chead.gray { background: linear-gradient(90deg,#ECEFF1,#CFD8DC); border-bottom: 2px solid #90A4AE; }
+  .chead.purple { background: linear-gradient(90deg,#F3E5F5,#E1BEE7); border-bottom: 2px solid #BA68C8; }
+  .badge { min-width: 46px; height: 46px; border-radius: 50%; background: #0D47A1; color: #fff; display: flex;
+           align-items: center; justify-content: center; font-size: 20px; font-weight: bold; }
+  .badge.g { background:#1B5E20; } .badge.o { background:#E65100; } .badge.r { background:#B71C1C; }
+  .badge.k { background:#263238; } .badge.p { background:#4A148C; }
+  .fname { font-family: Consolas,'Courier New',monospace; font-size: 20px; font-weight: bold; color: #4A148C; }
+  .fmeta { font-family: Consolas,'Courier New',monospace; font-size: 12.5px; color: #546E7A; }
+  .proc { margin-left: auto; font-size: 12.5px; font-weight: bold; padding: 5px 14px; border-radius: 14px; color: #fff; white-space: nowrap; }
+  .src { font-family: Consolas,'Courier New',monospace; font-size: 13.5px; line-height: 1.55;
+         background: #263238; color: #ECEFF1; padding: 16px 20px; margin: 0; white-space: pre-wrap; }
+  .cm { color: #A5D6A7; }
+  .st { color: #FFCC80; }
+  .srcline { font-size: 11.5px; color: #78909C; font-family: Consolas; padding: 6px 20px; background: #ECEFF1;
+             border-top: 1px dashed #B0BEC5; }
+  .exp { background: #FFF8E1; border-top: 3px solid #F9A825; padding: 13px 18px; font-size: 14px; color: #4E342E; line-height: 1.65; }
+  .exp b { color: #BF360C; }
+  .arrow { height: 46px; display: flex; align-items: center; justify-content: center; gap: 10px;
+           font-size: 13.5px; color: #37474F; font-weight: bold; }
+  .arrow .a { font-size: 26px; color: #4A148C; }
+  .arrow.o .a { color: #E65100; } .arrow.g .a { color: #1B5E20; }
+  .arrow .why { font-weight: normal; color: #78909C; font-size: 12.5px; }
+  .phase { margin: 34px 0 18px; padding: 12px 20px; border-radius: 10px; color: #fff; font-size: 20px; font-weight: bold;
+           display: flex; align-items: center; gap: 12px; }
+  .phase .sub { font-size: 12.5px; font-weight: normal; opacity: 0.92; }
+  .phGray { background: linear-gradient(90deg,#37474F,#78909C); }
+  .phBlue { background: linear-gradient(90deg,#1565C0,#42A5F5); }
+  .phPurple { background: linear-gradient(90deg,#6A1B9A,#AB47BC); }
+  .phGreen { background: linear-gradient(90deg,#2E7D32,#66BB6A); }
+  .phOrange { background: linear-gradient(90deg,#E65100,#FFA726); }
+  .phRed { background: linear-gradient(90deg,#B71C1C,#EF5350); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="title">图 2·小白版 · LMCache MP 模式全链路 · 源码级调用讲解</div>
+  <div class="subtitle">代码 d8defde 纯钩子版（零 sglang import）· 双模型 90.25% 命中实测 · 每张卡片 = 调用图里的一个方块：本仓真实钩子源码 + 中文注释 + 小白讲解</div>
+  <div class="legend">
+    <span class="lg lgC">客户端（你的终端）</span>
+    <span class="lg lgE">SGLang 引擎进程（scheduler）·钩子安装地①</span>
+    <span class="lg lgL">lmcache server 进程（MP 存储管家）·钩子安装地②</span>
+    <span class="lg lgM">MP 共享存储（两个引擎的公共保险柜）</span>
+    <span class="lg lgN">NPU / KV 池</span>
+    <span class="lg lgK">说明卡片（不是函数）</span>
+  </div>
+
+  <!-- ============ 阶段 0：启动埋钩子 ============ -->
+  <div class="phase phGray"><span>阶段 0 · 启动埋钩子</span><span class="sub">import lmcache 的一瞬间，插件在两个进程里各埋了哪些钩子？</span></div>
+
+  <div class="card">
+    <div class="chead gray"><div class="badge k">⌂</div><div><div class="fname">MP 模式启动 —— 比单 SGLang 多了什么？</div><div class="fmeta">启动方式说明卡（不是某个函数）</div></div><span class="proc" style="background:#37474F">两个进程</span></div>
+    <pre class="src"><span class="cm"># 单 SGLang（图 1）：一个 python 进程搞定一切，KV 只活在自己显存里，重启就没。</span>
+<span class="cm">#
+# MP 模式（本图）：多了一个独立的"存储管家"进程 —— lmcache server：</span>
+<span class="cm">#
+#   [SGLang 引擎进程] ←消息→ [lmcache server 进程] → 磁盘/共享内存
+#        写 KV / 读 KV            管块、查前缀、跨实例共享
+#
+# 引擎启动时 import lmcache，lmcache 的平台初始化发现 NPU → 自动拉起本插件：</span>
+<span class="cm">#   import lmcache → NpuDeviceOps.ensure_native → import lmcache_ascend</span>
+<span class="cm"># （也就是 d:\proj\LMCache-Ascend 这个仓库，3 个钩子文件被自动激活）</span></pre>
+    <div class="exp"><b>干什么：</b>MP = Multi-Process（多进程）。让"记忆（KV）"离开单个引擎进程的显存，搬进一个独立管家进程，这样<b>两个 SGLang 实例能共用同一份前缀 KV，进程重启也不丢</b>。<b>怎么激活：</b>你不用改 SGLang 一行代码——只要装了这个插件，`import lmcache` 的一瞬间钩子就自动装好（下两张卡就是激活代码）。<b>小白记住：</b>图 1 的三个天花板（池满逐出/重启丢失/多实例无共享）全靠这个新进程解决。</div>
+    <div class="arrow"><span class="a">↓</span><span>插件激活的第一行代码就跑在 import lmcache 里</span></div>
+  </div>
+
+  <div class="card">
+    <div class="chead purple"><div class="badge p">A</div><div><div class="fname">激活主流程（__init__.py 底部）</div><div class="fmeta">lmcache_ascend/__init__.py 第 189~218 行 · 真实源码（节选）</div></div><span class="proc" style="background:#4A148C">两个进程都会跑</span></div>
+    <pre class="src"><span class="cm"># Check if we've already patched to avoid redundant work</span>
+if not LMCACHE_ASCEND_PATCHED:                     <span class="cm"># 防重入：只激活一次</span>
+    <span class="cm"># 必须最先跑：此刻 import lmcache 还没执行完，先垫一个"懒代理"防报错</span>
+    _seed_partial_lmcache_device_ops()             <span class="cm"># ← 卡 F 讲</span>
+
+    if _is_vllm_runtime():                         <span class="cm"># vLLM 进程？装 vLLM 侧补丁（本图用不到）</span>
+        _patch_logical_block_size()
+
+    <span class="cm"># 引擎侧补丁需要 import sglang 的模块，只有 SGLang 引擎进程装得上</span>
+    if _is_sglang_runtime():                       <span class="cm"># ← 卡 B 讲这个判断怎么做的</span>
+        try:
+            _patch_sglang_npu_pool_views()         <span class="cm"># ← 卡 C：装 4 个"切池视图"钩子</span>
+        except Exception as exc:
+            init_logger(__name__).warning(<span class="st">"%s not installed: %s"</span>,
+                <span class="st">"_patch_sglang_npu_pool_views"</span>, exc)   <span class="cm"># 失败不炸，只警告</span>
+
+    <span class="cm"># relay 装在 lmcache server 进程，那里 import 不了 sglang，无条件装</span>
+    try:
+        _patch_sglang_unified_layout_relay()       <span class="cm"># ← 卡 D：装"重排布局"钩子</span>
+    except Exception as exc:
+        init_logger(__name__).warning(<span class="st">"%s not installed: %s"</span>, ...)
+
+    LMCACHE_ASCEND_PATCHED = True                  <span class="cm"># 盖章：以后再 import 我也不重复装</span></pre>
+    <div class="srcline">★ 全部激活逻辑就这 4 步：垫代理 → 判断进程身份 → 引擎进程装视图钩子 → 无条件装 relay</div>
+    <div class="exp"><b>干什么：</b>这是整个插件的"总开关"——插件被 import 时自动执行。<b>怎么执行：</b>Python 有个特性：一个 .py 文件被 import 时，文件里不缩进的代码会<b>立刻从上到下跑一遍</b>。所以这段不是"等着被调用"，而是 import 瞬间就跑完。<b>为什么要 if _is_sglang_runtime()：</b>这个文件在<b>两个不同进程</b>里都会被 import（引擎进程 + server 进程），但"切池视图"钩子需要 import sglang 的模块——server 进程里没有 sglang，强行装会 ImportError。所以先问一句"我在哪个进程"再决定装什么。<b>小白记住：</b>try/except 是安全带——任何一个钩子装失败，只打 warning，不把人家的服务搞崩。</div>
+    <div class="arrow"><span class="a">↓</span><span>它怎么知道"我现在在 SGLang 引擎进程里"？</span></div>
+  </div>
+
+  <div class="card">
+    <div class="chead blue"><div class="badge">B</div><div><div class="fname">_is_sglang_runtime()</div><div class="fmeta">lmcache_ascend/__init__.py 第 36~44 行 · 真实源码（完整）</div></div><span class="proc" style="background:#1565C0">身份探测器</span></div>
+    <pre class="src">def _is_sglang_runtime():
+    <span class="cm">"""判断当前进程是否处于 SGLang 运行时。"""</span>
+    return <span class="st">"sglang"</span> in sys.modules or any(<span class="st">"sglang"</span> in arg for arg in sys.argv)
+
+<span class="cm"># sys.modules —— Python 的"已 import 清单"：本进程 import 过哪些包，全记在这</span>
+<span class="cm"># sys.argv   —— 启动命令行：比如 python -m sglang.launch_server ...</span>
+<span class="cm"># 两个都查：进程里已经加载过 sglang 模块，或启动命令里点名了 sglang，都算。</span></pre>
+    <div class="exp"><b>干什么：</b>回答"我现在跑在 SGLang 引擎进程里吗？"。<b>怎么执行：</b>查两个地方——①<b>sys.modules</b> 是 Python 的"已加载名单"（像一个签到表），import 过的包都在上面，查一下 sglang 签到没；②<b>sys.argv</b> 是启动命令本身，看看命令行里是不是 `python -m sglang.launch_server`。两个满足其一就返回 True。<b>为什么不直接 import sglang 试试：</b>在 server 进程里那样做会<b>真的把整个 SGLang 拉起来</b>（几 GB 依赖），太重了——只查签到表，不掀桌。<b>小白记住：</b>这是判断"我在哪个进程"最轻量的办法：只看名单，不真的敲门。</div>
+    <div class="arrow"><span class="a">↓</span><span>确认是引擎进程 → 装第一组钩子：把 KV 池"切"给 LMCache 看</span></div>
+  </div>
+
+  <div class="card">
+    <div class="chead blue"><div class="badge">C</div><div><div class="fname">_patch_sglang_npu_pool_views()</div><div class="fmeta">lmcache_ascend/__init__.py 第 148~164 行 · 真实源码（完整）</div></div><span class="proc" style="background:#1565C0">引擎进程装 4 钩子</span></div>
+    <pre class="src">def _patch_sglang_npu_pool_views():
+    <span class="cm">"""让 LMCache 的统一 KV 适配器认识 SGLang 的堆叠式 NPU KV 池。"""</span>
+    from lmcache_ascend.integration.sglang.npu_pool_views import (
+        install_npu_pool_views,            <span class="cm"># ← 钩子 1：池视图（卡 P2~P5 的主角）</span>
+        install_dsv4_full_page_fold,       <span class="cm"># ← 钩子 2：多维池压平（卡 P6）</span>
+        install_dsv4_skip_request_scoped,  <span class="cm"># ← 钩子 3：剔除不对齐池（卡 P6）</span>
+        install_dsv4_validate_flatten,     <span class="cm"># ← 钩子 4：校验前压平（卡 P6）</span>
+    )
+
+    install_npu_pool_views()               <span class="cm"># 四个全装上，一个不落</span>
+    install_dsv4_full_page_fold()
+    install_dsv4_skip_request_scoped()
+    install_dsv4_validate_flatten()
+
+<span class="cm"># 本函数只做"分发"：真正的手术在 integration/sglang/npu_pool_views.py 里做</span>
+<span class="cm"># 延迟到函数体内才 from-import：保证只在引擎进程里碰 sglang 相关模块</span></pre>
+    <div class="exp"><b>干什么：</b>一个"包工头"函数——自己不干活，只负责把 4 个专业钩子叫齐、装上。<b>为什么要 4 个：</b>钩子 1 管<b>主 KV 池</b>（Qwen/DeepSeek 都有）；钩子 2/3/4 是 DeepSeek-V4 专用的辅助池（压缩池、索引池）各有各的毛病，各修各的（卡 P6 一句话带过）。<b>怎么执行：</b>函数体内的 `from ... import ...` 是<b>函数级导入</b>——只有函数被调用时才 import，而它只在 `_is_sglang_runtime()` 为 True 时被调用，所以 server 进程永远不会碰这几个模块。<b>小白记住：</b>"谁 import 谁"在 Python 里就是"谁依赖谁"——把 import 挪进函数体，依赖就从"启动必炸"变成"按需加载"。</div>
+    <div class="arrow"><span class="a">↓</span><span>server 进程那边也没闲着 —— 装第二组钩子：relay</span></div>
+  </div>
+
+  <div class="card">
+    <div class="chead green"><div class="badge g">D</div><div><div class="fname">_patch_sglang_unified_layout_relay()</div><div class="fmeta">lmcache_ascend/__init__.py 第 127~142 行 · 真实源码（完整）</div></div><span class="proc" style="background:#00695C">server 进程装 relay</span></div>
+    <pre class="src">def _patch_sglang_unified_layout_relay():
+    <span class="cm">"""武装 SGLang 统一 KV 注册的 server 侧中继（relay）。"""</span>
+    from lmcache_ascend.integration.sglang.unified_layout_relay import (
+        install_unified_layout_relay,      <span class="cm"># ← 卡 R2 的入口</span>
+    )
+
+    install_unified_layout_relay()
+
+<span class="cm"># 注意 __init__.py 激活块里对它的调用没有任何 if 条件 —— 无条件安装：</span>
+<span class="cm">#   relay 工作在 lmcache server 进程（那里 import 不了 sglang），</span>
+<span class="cm">#   它靠"注册消息"里的数据自己判断要不要动手，卡 R3 讲</span></pre>
+    <div class="exp"><b>干什么：</b>给 <b>lmcache server 进程</b>（存储管家）装一个"翻译中继"。<b>为什么无条件装：</b>引擎进程用 `_is_sglang_runtime()` 判断身份，但 server 进程里<b>什么引擎模块都没有</b>，没法提前判断——所以 relay 换了个思路：先装上，等真正的 KV 注册消息<b>带着数据</b>飞过来时，再看数据长什么样决定动不动手（卡 R3 有 `if serving_engine != EngineType.SGLANG` 的现场判断）。<b>小白记住：</b>两种判断时机——"提前问身份"（引擎钩子）和"看货再说"（relay）。后者更稳：不依赖进程里装了什么。</div>
+    <div class="arrow"><span class="a">↓</span><span>垫底安全卡：为什么激活第一行要"垫懒代理"</span></div>
+  </div>
+
+  <div class="card">
+    <div class="chead gray"><div class="badge k">F</div><div><div class="fname">_seed_partial_lmcache_device_ops()（垫底安全卡）</div><div class="fmeta">lmcache_ascend/__init__.py 第 47~102 行 · 真实源码（关键部分）</div></div><span class="proc" style="background:#37474F">防 ImportError</span></div>
+    <pre class="src">def _seed_partial_lmcache_device_ops() -&gt; None:
+    import lmcache
+    if hasattr(lmcache, <span class="st">"device_ops"</span>):        <span class="cm"># 已经有真的了？不用垫</span>
+        return
+
+    class _LazyDeviceOpsProxy:
+        def __getattr__(self, name: str) -&gt; Any:    <span class="cm"># 有人来要属性时才触发</span>
+            real = getattr(sys.modules.get(<span class="st">"lmcache"</span>), <span class="st">"device_ops"</span>, None)
+            if real is not None:                      <span class="cm"># 真家伙有了？→ 直接转交</span>
+                return getattr(real, name)
+            import lmcache_ascend.c_ops as ascend_c_ops  <span class="cm"># 没有 → 先用我们的算子顶上</span>
+            sym = getattr(ascend_c_ops, name, None)
+            if sym is not None:
+                return sym
+            from lmcache.v1.platform.base.device_ops import DeviceOps
+            return getattr(DeviceOps(), name)        <span class="cm"># 最后兜底：torch 基线</span>
+
+    lmcache.device_ops = _LazyDeviceOpsProxy()        <span class="cm"># 把懒代理挂上去</span>
+
+<span class="cm"># 时机问题：本插件被 import 的瞬间，lmcache 自己还没 import 完！</span>
+<span class="cm"># lmcache 核心模块用 "from lmcache import device_ops" 拿单例，</span>
+<span class="cm"># 此刻单例还没绑定 → ImportError → 整个激活中断 → MP 传输退回 torch 慢 8 倍</span></pre>
+    <div class="exp"><b>干什么：</b>解决一个<b>鸡蛋问题</b>——"lmcache 正在 import 我们的途中，可它自己的某个属性还没准备好"。<b>场景还原：</b>import lmcache → 执行到一半发现是 NPU → 回头来 import 我们（插件）→ 我们激活时又要 import lmcache 的核心模块 → 核心模块要 `from lmcache import device_ops`，而这个属性在 lmcache 后半段才绑定 → <b>炸</b>。<b>怎么解决：</b>先在 lmcache 身上挂一个<b>懒代理</b>（占位符）。谁要 device_ops，代理就去找"真家伙"，真家伙还没出生就先用我们的昇腾算子顶着。等 lmcache import 完，真单例会覆盖掉代理。<b>小白记住：</b>`__getattr__` 是 Python 的"自动售货机"——平时不出货，有人按按钮（访问不存在的属性）才出货。</div>
+    <div class="arrow"><span class="a">↓</span><span>钩子埋好了，用户请求 req1 来了</span><span class="why">阶段 1：KV 怎么写池、怎么被钩子"翻译"给 LMCache</span></div>
+  </div>
+
+  <!-- ============ 阶段 1：req1 预填充 + 切视图 ============ -->
+  <div class="phase phBlue"><span>阶段 1 · req1 冷请求：写池 + 切视图</span><span class="sub">①~⑪ 前半段和图 1 一样；分岔点在"LMCache 要读池"的那一刻</span></div>
+
+  <div class="card">
+    <div class="chead gray"><div class="badge k">P1</div><div><div class="fname">前半段回顾（图 1 已讲过，只列清单）</div><div class="fmeta">说明卡：①curl → ⑥凑批 → ⑦match_prefix 未命中 → ⑧⑨⑩prefill → ⑪写池</div></div><span class="proc" style="background:#546E7A">同图 1</span></div>
+    <pre class="src"><span class="cm"># req1 首次提问"介绍一下昇腾910B4..."（2795 个 token），缓存全空：</span>
+<span class="cm">#   ① curl POST → ② v1_chat_completions → ③ handle_request → ⑤ recv_requests</span>
+<span class="cm">#   ⑥ get_new_batch_prefill → ⑦ RadixCache.match_prefix 未命中（返回 0）</span>
+<span class="cm">#   ⑧⑨ 36 层 Transformer 前向，每层算出 K/V</span>
+<span class="cm">#   ⑪ set_kv_buffer 把 K/V 写进 NPU 池（k_buffer[36, 2053, 128, 8, 128]）</span>
+<span class="cm">#
+# 以上和图 1 完全一样 —— 差别从这一步开始：</span>
+<span class="cm">#   LMCache 的"统一连接器"要来读池、把 KV 寄存到 server 进程去，</span>
+<span class="cm">#   但它读不懂 SGLang 堆叠式大张量 → 我们的钩子 1 出场 ↓</span></pre>
+    <div class="exp"><b>干什么：</b>把 req1 的常规流程快速过了一遍（细节都在图 1 里）。<b>分岔点：</b>写完池之后，LMCache 想把这份 KV <b>寄存</b>（store）到 server 进程保管。寄存前它要先"看一眼"池长什么样——问题就出在这一眼：LMCache 期待的是<b>36 个小张量的列表</b>，SGLang 给的是<b>一张 5 维大张量</b>，语言不通，直接报错（布尔值判断对多维张量是非法操作）。钩子 1 就是那个翻译官。</div>
+    <div class="arrow"><span class="a">↓</span><span>钩子 1 的安装手法：Python 的 monkey-patch</span></div>
+  </div>
+
+  <div class="card">
+    <div class="chead blue"><div class="badge">P2</div><div><div class="fname">install_npu_pool_views() —— 钩子 1 的安装</div><div class="fmeta">integration/sglang/npu_pool_views.py 第 108~135 行 · 真实源码（完整）</div></div><span class="proc" style="background:#1565C0">换灯泡手法</span></div>
+    <pre class="src">def install_npu_pool_views() -&gt; None:
+    <span class="cm">"""包装 SGLangUnifiedKVAdapter._resolve_pool_tensors（幂等）。"""</span>
+    import lmcache.integration.sglang.unified_kv_adapter as unified_kv_adapter
+
+    adapter_cls = unified_kv_adapter.SGLangUnifiedKVAdapter   <span class="cm"># 找到 LMCache 的适配器类</span>
+    if getattr(adapter_cls._resolve_pool_tensors, _PATCHED_FLAG, False):
+        return                                                <span class="cm"># 装过了就不重装（幂等）</span>
+    upstream_resolve = adapter_cls._resolve_pool_tensors      <span class="cm"># ① 把原函数存起来</span>
+
+    def _resolve_pool_tensors(self, kv_pool):                 <span class="cm"># ② 造一个同名新函数</span>
+        views = stacked_pool_views(kv_pool, self.page_size)   <span class="cm"># ③ 先试试切视图（下一卡）</span>
+        if views is None:                                     <span class="cm">#    切不了 → 是别的池</span>
+            return upstream_resolve(self, kv_pool)            <span class="cm">#    → 原样交给原函数</span>
+        logger.info(<span class="st">"LMCache-Ascend split ... %d layers, page_size=%d"</span>, ...)
+        return views                                          <span class="cm"># ④ 切成功 → 返回 72 个视图</span>
+
+    _resolve_pool_tensors.__name__ = <span class="st">"_resolve_pool_tensors"</span>
+    setattr(_resolve_pool_tensors, _PATCHED_FLAG, True)       <span class="cm"># 盖章：已安装</span>
+    adapter_cls._resolve_pool_tensors = _resolve_pool_tensors <span class="cm"># ⑤ 换上新的！</span></pre>
+    <div class="srcline">★ monkey-patch 五步曲：存原函数 → 造新函数 → 新函数先自己处理、不行就喊原函数 → 盖章 → 换上去</div>
+    <div class="exp"><b>干什么：</b>把 LMCache 适配器类里的 `_resolve_pool_tensors` 方法<b>偷梁换柱</b>成我们的版本。<b>monkey-patch（猴子补丁）白话：</b>就像换灯泡——不拆整栋房子（不改 LMCache 源码文件），只把那一颗灯泡（类的一个方法）拧下来换新的。以后所有调用方照常按开关（调 `_resolve_pool_tensors`），亮的是我们的新灯泡。<b>五步缺一不可：</b>①存原函数=留着旧灯泡（池不是我们认识的类型还能装回去）；③<b>兜底思维</b>=新函数搞不定的场合绝不硬扛，转交原函数；盖章=<b>幂等</b>（装两次以上也不出错，import 顺序混乱时保命）。<b>小白记住：</b>Python 的类方法也是普通属性，随时可换——这是"零侵入"的根基。</div>
+    <div class="arrow"><span class="a">↓</span><span>新函数的核心：stacked_pool_views 把大张量切成 72 份</span></div>
+  </div>
+
+  <div class="card">
+    <div class="chead blue"><div class="badge">P3</div><div><div class="fname">stacked_pool_views() —— 切池主函数</div><div class="fmeta">integration/sglang/npu_pool_views.py 第 77~106 行 · 真实源码（完整）</div></div><span class="proc" style="background:#1565C0">引擎进程</span></div>
+    <pre class="src">def stacked_pool_views(kv_pool, page_size):
+    <span class="cm">"""返回堆叠式 NPU 池的逐层槽原生视图 (K_0..K_n, V_0..V_n)。"""</span>
+    if _looks_like_mla_family(kv_pool):        <span class="cm"># ① MLA 家族？不认识，撒手（下下卡讲）</span>
+        return None
+    k_buffer = getattr(kv_pool, <span class="st">"k_buffer"</span>, None)   <span class="cm"># ② 拿 K 大张量</span>
+    v_buffer = getattr(kv_pool, <span class="st">"v_buffer"</span>, None)   <span class="cm">#    拿 V 大张量</span>
+    if not (isinstance(k_buffer, torch.Tensor) and isinstance(v_buffer, torch.Tensor)):
+        return None                           <span class="cm"># ③ 不是堆叠张量（已是逐层列表）→ 不管</span>
+    if k_buffer.dim() &lt; 3 or v_buffer.dim() != k_buffer.dim():
+        return None                           <span class="cm"># ④ 维度对不上 → 不管</span>
+    num_layers = k_buffer.shape[0]            <span class="cm">#    第 0 维 = 层数 = 36</span>
+    if v_buffer.shape[0] != num_layers:       <span class="cm"># ⑤ K/V 层数必须一样</span>
+        return None
+    k_layers = _per_layer_slot_native(k_buffer, page_size)  <span class="cm"># ⑥ 逐层切 K（下一卡）</span>
+    v_layers = _per_layer_slot_native(v_buffer, page_size)  <span class="cm">#    逐层切 V</span>
+    if k_layers is None or v_layers is None:
+        return None
+    return (*k_layers, *v_layers)             <span class="cm"># ⑦ 打包：36 个 K 视图 + 36 个 V 视图</span>
+
+<span class="cm"># 入参实例（Qwen3-8B）：kv_pool = NPUMHATokenToKVPool, page_size = 128</span>
+<span class="cm"># 出参：72 个张量视图 —— K_0..K_35, V_0..V_35，每个 [262784, 8, 128]</span></pre>
+    <div class="srcline">★ 一句话：确认是"认识的池" → 按层切 72 刀 → 返回视图元组；任何一步不认识就返回 None 让原函数接手</div>
+    <div class="exp"><b>干什么：</b>把一张 [36, 2053, 128, 8, 128] 的<b>大合订本</b>切成 <b>72 本薄册子</b>（K_0~K_35 + V_0~V_35），每本 [262784, 8, 128]——这正是 LMCache 适配器期待的"逐层列表"格式。<b>怎么执行：</b>一连串防御检查（①~⑤）全是"不认识就撒手"：getattr 拿属性（池对象没有这个属性也不炸，返回 None）、isinstance 验类型、比维度比层数。检查全过才动刀切。<b>视图 = 零拷贝：</b>72 本"册子"都是原大张量的<b>观察窗口</b>，不复制一个字节的数据——切 72 刀只花微秒级，显存一点不多占。<b>小白记住：</b>getattr(obj, "x", None) + isinstance 检查 + 返回 None 交还上游，是"安全钩子"三件套。</div>
+    <div class="arrow"><span class="a">↓</span><span>每一刀怎么切？关键就一个 reshape</span></div>
+  </div>
+
+  <div class="card">
+    <div class="chead blue"><div class="badge">P4</div><div><div class="fname">_per_layer_slot_native() —— 每一层的切法</div><div class="fmeta">integration/sglang/npu_pool_views.py 第 43~58 行 · 真实源码（完整）</div></div><span class="proc" style="background:#1565C0">36 次零拷贝</span></div>
+    <pre class="src">def _per_layer_slot_native(stacked, page_size):
+    <span class="cm">"""按层切出零拷贝视图，页原生的 4 维折叠为槽原生的 3 维。"""</span>
+    layers = []
+    for layer in range(stacked.shape[0]):          <span class="cm"># 循环 36 层</span>
+        view = stacked[layer]                      <span class="cm"># 拿第 layer 层的 4 维切片</span>
+        if view.dim() == 4 and page_size &gt; 0 and view.shape[1] == page_size:
+            view = view.reshape(-1, *view.shape[2:])  <span class="cm"># ← 核心一行，见下</span>
+        elif view.dim() != 3:
+            return None                            <span class="cm"># 形状不认识 → 整体放弃</span>
+        layers.append(view)
+    return layers
+
+<span class="cm"># 核心一行的形状变化（以第 0 层为例）：</span>
+view.shape          = [<span class="st">2053</span>, <span class="st">128</span>, <span class="st">8</span>, <span class="st">128</span>]     <span class="cm"># 页数, 每页token, 头数, 每头维度</span>
+view.reshape(-1, 8, 128)  →  [<span class="st">262784</span>, <span class="st">8</span>, <span class="st">128</span>]     <span class="cm"># = 2053×128 个槽，连续编号</span>
+<span class="cm"># reshape(-1, ...) 的 -1 意思是"这一维你自己算"，这里 = 2053×128</span></pre>
+    <div class="srcline">★ 为什么捏前两维：LMCache 合同写着"第 0 维是 token 槽、长度能被 page_size 整除" —— 262784 = 2053×128 正好整除 128</div>
+    <div class="exp"><b>干什么：</b>给每一层做同一件小事：<b>把"页"维和"页内 token"维捏成一维</b>，从"按页管理"变成"按槽连续编号"。<b>为什么必须捏：</b>LMCache 连接器的合同要求"第 0 维是 token 槽"，它随后还会用 `view(块数, 128, 8, 128)` 把槽重新折回块——来回捏的都是<b>同一块显存</b>，字节一个没动，只是"看它的方式"变了。<b>reshape 零拷贝原理：</b>数据在显存里本来就是一长条，形状只是"格子纸"——换张格子纸（reshape）不重抄数据。<b>小白记住：</b>PyTorch 里 reshape/view 改的是"说明书"，不是"货物"。</div>
+    <div class="arrow"><span class="a">↓</span><span>切之前那道安检：怎么判断"这池是 MLA 家族"</span></div>
+  </div>
+
+  <div class="card">
+    <div class="chead blue"><div class="badge">P5</div><div><div class="fname">_looks_like_mla_family() —— 池家族安检</div><div class="fmeta">integration/sglang/npu_pool_views.py 第 62~75 行 · 真实源码（完整）</div></div><span class="proc" style="background:#1565C0">duck-typing</span></div>
+    <pre class="src">def _looks_like_mla_family(kv_pool) -&gt; bool:
+    <span class="cm">"""池是否属于 MLA 族（潜变量结构，没有独立的 K / V buffer）。"""</span>
+    if getattr(kv_pool, <span class="st">"kv_buffer"</span>, None) is not None:   <span class="cm"># 有潜变量？</span>
+        return True
+    if getattr(kv_pool, <span class="st">"kv_pools"</span>, None) is not None:   <span class="cm"># 有侧车池字典？</span>
+        return True
+    return getattr(kv_pool, <span class="st">"k_buffer"</span>, None) is None    <span class="cm"># 连 k_buffer 都没有？也不认识</span>
+
+<span class="cm"># MHA 家族（Qwen3/DeepSeek 常规层）：有独立的 k_buffer / v_buffer  ← 我们只切这种</span>
+<span class="cm"># MLA 家族（DeepSeek 潜注意力层）：只有一个 kv_buffer（K/V 合体）</span>
+<span class="cm"># 全程没有 import sglang —— 纯看对象身上"有什么属性"认人（duck typing：</span>
+<span class="cm"># "走路像鸭子、叫声像鸭子，就是鸭子"—— 不查户口，看特征）</span></pre>
+    <div class="exp"><b>干什么：</b>认池子。像保安看三个特征：有 `kv_buffer`（K/V 合体的潜变量）？有 `kv_pools`（一包侧车小池）？连 `k_buffer` 都没有？——占一条就是"MLA 家族或不认识的池"，我们<b>不碰</b>。<b>为什么不碰 MLA：</b>昇腾块传输内核不支持 MLA 格式，硬上会变成"能启动但每次传输都失败"的隐性炸弹；不如保持上游原有的报错（响亮、好排查）。<b>duck-typing 好处：</b>不 import sglang 就能认池——这个文件在 server 进程里被 import 也不会炸，这正是"零 sglang import"设计的基石。<b>小白记住：</b>不认识就放手、让上游原始报错暴露——fail loud（响亮失败）永远好过 fail silent（无声烂掉）。</div>
+    <div class="arrow"><span class="a">↓</span><span>主池切完 → 钩子 2/3/4（DeepSeek-V4 专用三兄弟）一句话过</span></div>
+  </div>
+
+  <div class="card">
+    <div class="chead gray"><div class="badge k">P6</div><div><div class="fname">DSV4 三兄弟（钩子 2/3/4）—— 一句话版</div><div class="fmeta">integration/sglang/npu_pool_views.py 第 143~320 行 · 真实源码（各取核心一行）</div></div><span class="proc" style="background:#37474F">DeepSeek-V4 专用</span></div>
+    <pre class="src"><span class="cm"># 钩子 2 install_dsv4_full_page_fold —— 压平：NPU 把压缩池登记成 4 维，上游只认 2 维</span>
+if tensor.dim() &gt; 2 and tensor.is_contiguous():
+    flattened = tensor.reshape(tensor.shape[0], -1)   <span class="cm"># [257,32,1,512] → [257, 16384]</span>
+
+<span class="cm"># 钩子 3 install_dsv4_skip_request_scoped —— 剔除：只保留和 FULL 页对齐的侧车池</span>
+if rows == full_block_count:     <span class="cm"># 行数 == 257 → 保留（C4 池、索引池）</span>
+    kept[ratio] = pool           <span class="cm"># 行数 == 17（C128 小池，自己的地址空间）→ 剔除，注册完还原</span>
+
+<span class="cm"># 钩子 4 install_dsv4_validate_flatten —— 校验前压平：同 2 的手法，管 SWA 池</span>
+if tensor.dim() &gt; 2 and tensor.is_contiguous():
+    tensor = tensor.reshape(tensor.shape[0], -1)    <span class="cm"># [26,128,1,512] → [26, 65536]</span>
+
+<span class="cm"># 三个都是同样的配方：装钩子 → 拦上游检查 → 形状不合规就 reshape/过滤 → 转交上游</span></pre>
+    <div class="exp"><b>干什么：</b>DeepSeek-V4 除了主池还有几种"辅助池"（压缩池 C4/C128、索引池 DSA、滑窗池 SWA），它们在 NPU 上的登记形状各有各的不合规：<b>2 号</b>治"多维不认"（压平成 2 维）、<b>3 号</b>治"地址空间不对齐"（直接剔掉不入跨请求缓存，引擎请求内自算）、<b>4 号</b>在校验环节再压平一次兜底。Qwen3-8B 用户可以当它们不存在（对 Qwen 是 no-op，空转）。</div>
+    <div class="arrow"><span class="a">↓</span><span>72 个视图切好了 → 打包成注册消息，跨进程发给存储管家</span><span class="why">阶段 2：relay 重排布局</span></div>
+  </div>
+
+  <!-- ============ 阶段 2：relay 重排 ============ -->
+  <div class="phase phPurple"><span>阶段 2 · 注册消息 → server 进程 → relay 重排</span><span class="sub">昇腾内核只认格式 2/13/16/17，上游判的是"不支持的散装"—— relay 按分组重排张量嵌套</span></div>
+
+  <div class="card">
+    <div class="chead purple"><div class="badge p">R1</div><div><div class="fname">注册消息飞进 server 进程</div><div class="fmeta">说明卡：跨进程交接（不是本仓代码）</div></div><span class="proc" style="background:#00695C">lmcache server 进程</span></div>
+    <pre class="src"><span class="cm"># 引擎进程 → server 进程的"寄存申请"包含三样东西：</span>
+<span class="cm">#
+#   discovered = [张量×72]       ← 上阶段切好的 72 个视图（K_0..K_35, V_0..V_35）</span>
+<span class="cm">#   formats    = [格式×72]      ← 每个张量一个"格式标签"，上游探测器给的</span>
+<span class="cm">#   engine_group_infos = [分组声明]  ← 每组声明：哪几层一组、每块几个 token、</span>
+<span class="cm">#                                       是否循环状态、滑窗多大（msgspec 序列化传过来）</span>
+<span class="cm">#
+# 问题：上游探测器看到"一层一个 4 维张量"的扁平列表，一律判成</span>
+<span class="cm">#       NL_X_NB_BS_NH_HS（K/V 不配对的散装格式）—— 昇腾内核不收！</span>
+<span class="cm">#       每次 store / retrieve 都会在 prepare_group 被拒绝。</span></pre>
+    <div class="exp"><b>干什么：</b>引擎把 72 个视图和它们的"说明书"（分组声明）打包寄给 server。<b>为什么有说明书：</b>模型不是每层都长一样——DeepSeek 有的层带循环状态、有的带滑窗；`engine_group_infos` 按（形状,dtype）分桶，声明每组的传输参数。relay 后面就靠它逐组重排。<b>卡在哪：</b>格式标签错了——上游看到 72 个散装 4 维张量，贴的标签（格式）昇腾内核不认识。张量已经序列化飞过来了、改不了源头，只能在 server 侧"重新贴标签 + 重新组装"——这就是 relay 的全部工作。</div>
+    <div class="arrow"><span class="a">↓</span><span>消息到达后第一个被调的：我们包装过的 create_cache_context</span></div>
+  </div>
+
+  <div class="card">
+    <div class="chead green"><div class="badge g">R2</div><div><div class="fname">create_cache_context_with_relay() —— 接力点①</div><div class="fmeta">integration/sglang/unified_layout_relay.py 第 285~304 行 · 真实源码（完整）</div></div><span class="proc" style="background:#00695C">server 进程入口</span></div>
+    <pre class="src">def create_cache_context_with_relay(self, *args, **kwargs):
+    <span class="cm"># engine_group_infos 是第 4 个位置参数，也可按关键字传 —— 两种给法都接住</span>
+    infos = kwargs.get(<span class="st">"engine_group_infos"</span>)
+    if infos is None and len(args) &gt; 3:
+        infos = args[3]
+    pending_token = _PENDING_INFOS.set(infos)     <span class="cm"># ① 说明书放进"传令袋"</span>
+    relayed_token = _RELAYED_INFOS.set(None)      <span class="cm"># ② 清空"改写结果袋"</span>
+    try:
+        _bind_relay_once()                        <span class="cm"># ③ 第一次来才真正装钩子（卡 R7）</span>
+        return upstream_create(self, *args, **kwargs)  <span class="cm"># ④ 调原函数（走到卡 R3）</span>
+    finally:
+        _RELAYED_INFOS.reset(relayed_token)       <span class="cm"># ⑤ 结束后两个袋子都复原</span>
+        _PENDING_INFOS.reset(pending_token)
+
+<span class="cm"># _PENDING_INFOS / _RELAYED_INFOS 是 ContextVar —— 可以理解为</span>
+<span class="cm"># "每个线程各背一个书包"：入口把说明书放进书包，深处执行的</span>
+<span class="cm"># detect_with_relay 从书包里掏出来用，多线程互不串门。</span></pre>
+    <div class="srcline">★ 这是对 NpuDeviceSpec.create_cache_context 的包装 —— 拦住入口，把说明书放进"传令袋"再放行</div>
+    <div class="exp"><b>干什么：</b>在 server 处理注册的<b>总入口</b>设卡，把跨进程飞来的说明书（engine_group_infos）先存进一个<b>传令袋</b>（ContextVar），再放行原流程。<b>为什么用传令袋不直接传参：</b>原函数的调用链深达四五层，一层层改参数要动好几个上游文件——违背"零侵入"。ContextVar 相当于"线程私有的全局变量"：入口存、深处取，中间的上游代码完全无感。<b>try/finally：</b>保证不管原函数成功还是炸了，袋子都复原——不污染下一次注册。<b>小白记住：</b>ContextVar 就是"接力赛的放棒凹槽"，每个线程一个，永不串棒。</div>
+    <div class="arrow"><span class="a">↓</span><span>原函数内部会调"格式探测器"——那里早被我们换成了 detect_with_relay</span></div>
+  </div>
+
+  <div class="card">
+    <div class="chead green"><div class="badge g">R3</div><div><div class="fname">detect_with_relay() —— 接力点②</div><div class="fmeta">integration/sglang/unified_layout_relay.py 第 234~247 行 · 真实源码（完整）</div></div><span class="proc" style="background:#00695C">拦截探测器</span></div>
+    <pre class="src">def detect_with_relay(kv_caches, layer_index_groups, serving_engine, layout_hints=None):
+    discovered, formats = upstream_detect(       <span class="cm"># ① 先让上游探测器跑（它贴格式标签）</span>
+        kv_caches, layer_index_groups, serving_engine, layout_hints)
+    if serving_engine != EngineType.SGLANG:      <span class="cm"># ② 不是 SGLang 的活？原样返回</span>
+        return discovered, formats
+    relayed = relay_sglang_registration(         <span class="cm"># ③ 尝试重排（下一卡，主战场）</span>
+        discovered, formats, _PENDING_INFOS.get())   <span class="cm"># ← 从传令袋掏说明书</span>
+    if relayed is None:                          <span class="cm"># ④ 不是我们要的形态？原样返回</span>
+        return discovered, formats
+    layers, relayed_formats, relayed_infos = relayed
+    _RELAYED_INFOS.set(relayed_infos)            <span class="cm"># ⑤ 改写后的说明书放"结果袋"</span>
+    return layers, relayed_formats               <span class="cm"># ⑥ 返回重排结果</span></pre>
+    <div class="exp"><b>干什么：</b>拦在"格式探测器"门口。上游探测器先跑（贴错误的散装标签），我们看一眼：是 SGLang 来的吗？是 → 尝试重排；不是 / 重排不了 → <b>原样放行</b>（vLLM 等其他引擎的注册完全不受影响）。<b>这就是"看货再说"：</b>卡 D 说过 server 进程装 relay 时不知道会来什么引擎的消息，判断推迟到此刻——消息里带着 `serving_engine` 字段，一查便知。<b>⑤的伏笔：</b>重排后"说明书"也变了（层下标全变了），但没法从这层直接传给最终构造函数（又是深调用链）——再放一次传令袋（_RELAYED_INFOS），由接力点③取。三段接力：入口存说明书 → 探测器处重排 → 构造函数处换说明书。</div>
+    <div class="arrow"><span class="a">↓</span><span>主战场：72 个散张量怎么变成 36 个 (K,V) 元组</span></div>
+  </div>
+
+  <div class="card">
+    <div class="chead green"><div class="badge g">R4</div><div><div class="fname">relay_sglang_registration() —— 重排核心</div><div class="fmeta">integration/sglang/unified_layout_relay.py 第 122~215 行 · 真实源码（关键部分）</div></div><span class="proc" style="background:#00695C">配对+重贴标签</span></div>
+    <pre class="src">def relay_sglang_registration(discovered, formats, engine_group_infos):
+    <span class="cm"># ---- 一、守卫检查（任何一条不过 → 返回 None，上游结果原样保留）----</span>
+    if not isinstance(discovered, list) or not engine_group_infos:  return None
+    if len(formats) != len(discovered): return None
+    if any(fmt is not _FLAT_FORMAT for fmt in formats): return None   <span class="cm"># 必须全是散装</span>
+    if not all(t.is_contiguous() for t in discovered): return None   <span class="cm"># 必须全连续</span>
+    owner_of = {}                                <span class="cm"># 每个张量必须恰好属于一个分组</span>
+    for ordinal, info in enumerate(engine_group_infos):
+        for flat_idx in info.layer_indices:
+            if not 0 &lt;= flat_idx &lt; len(discovered) or flat_idx in owner_of:
+                return None
+            owner_of[flat_idx] = ordinal
+    if len(owner_of) != len(discovered): return None
+
+    layers, layer_formats, relayed_infos = [], [], []
+    for info in engine_group_infos:              <span class="cm"># ---- 二、逐组重排 ----</span>
+        indices = list(info.layer_indices)       <span class="cm"># 这组张量的下标</span>
+        tensors = [discovered[i] for i in indices]
+        if _is_kv_component(tensors, info.tokens_per_block):   <span class="cm"># K/V 分量？</span>
+            half = len(indices) // 2             <span class="cm"># 前半是 K，后半是 V</span>
+            for key_idx, value_idx in zip(indices[:half], indices[half:]):
+                layers.append((discovered[key_idx], discovered[value_idx]))  <span class="cm"># ← 配对！</span>
+            layer_formats.extend([_KV_TUPLE_FORMAT] * half)    <span class="cm"># 贴格式 16</span>
+        else:                                     <span class="cm"># 其他（MLA 平面/循环状态…）</span>
+            for tensor in tensors:
+                layers.append((opaque_plane(tensor, info.tokens_per_block),))  <span class="cm"># ← 重看</span>
+            layer_formats.extend([_PLANE_TUPLE_FORMAT] * len(tensors))        <span class="cm"># 贴格式 17</span>
+        relayed_infos.append(msgspec.structs.replace(info, layer_indices=new_indices))
+    return layers, layer_formats, relayed_infos  <span class="cm"># 三件套：张量+格式+新说明书</span></pre>
+    <div class="srcline">★ 一句话：72 个散张量 → 36 个 (K_i, V_i) 元组（格式 16）+ 少量不透明平面（格式 17），说明书下标同步改写</div>
+    <div class="exp"><b>干什么：</b>整个 relay 的<b>心脏</b>——把"散装"重排成"成对"。<b>怎么执行（两步）：</b>第一步全是"体检"：必须是列表、格式必须全是认识的那种散装、张量必须连续、每个张量必须恰好属于一个分组——<b>任何一项异常就返回 None</b>，等于"这单我不接，原样退回"（其他引擎/其他形态的注册毫发无损）。第二步逐组重排：K/V 组 → <b>前一半 K 和后一半 V 按顺序拉手配对</b>（K_0 牵 V_0、K_1 牵 V_1…），装进元组、贴格式 16；其他组 → 每张重看成一个"不透明字节平面"、贴格式 17；最后用 `msgspec.structs.replace`（"克隆一份但改一个字段"）生成下标改写后的新说明书。<b>零拷贝：</b>全程只有元组装拆和 reshape，张量字节一个没动。</div>
+    <div class="arrow"><span class="a">↓</span><span>怎么判断"这组是 K/V"？怎么"重看一个平面"？</span></div>
+  </div>
+
+  <div class="card">
+    <div class="chead green"><div class="badge g">R5</div><div><div class="fname">_is_kv_component() + opaque_plane() —— 两个判别器</div><div class="fmeta">integration/sglang/unified_layout_relay.py 第 72~118 行 · 真实源码（关键部分）</div></div><span class="proc" style="background:#00695C">形状侦探</span></div>
+    <pre class="src">def _is_kv_component(tensors, tokens_per_block) -&gt; bool:
+    <span class="cm">"""这组张量是不是 [NB, BS, NH, HS] 形态的 K / V 分量。"""</span>
+    if tokens_per_block &lt;= 1 or len(tensors) &lt; 2 or len(tensors) % 2:
+        return False                       <span class="cm"># 奇数个/单个 → 不是成对的料</span>
+    first = tensors[0]
+    if first.dim() != 4 or first.shape[1] != tokens_per_block:
+        return False                       <span class="cm"># 第 1 维 ≠ 每块 token 数 → 不是 K/V</span>
+    return all(t.shape == first.shape and t.dtype == first.dtype
+               for t in tensors)           <span class="cm"># 全组形状 dtype 必须一致</span>
+
+def opaque_plane(tensor, tokens_per_block):
+    <span class="cm">"""把按块存放的张量重看成 [NB, rows, 1, 每行元素数] 的单平面。"""</span>
+    num_blocks = tensor.shape[0]           <span class="cm"># 第 0 维 = 块数</span>
+    elements_per_block = tensor.numel() // num_blocks
+    rows = _rows_per_block(elements_per_block, tokens_per_block)  <span class="cm"># 切几行有讲究</span>
+    return tensor.reshape(num_blocks, rows, 1, -1)    <span class="cm"># 又是零拷贝 reshape</span>
+
+def _rows_per_block(elements_per_block, tokens_per_block):
+    for rows in range(tokens_per_block, 0, -1):       <span class="cm"># 从大到小找</span>
+        if tokens_per_block % rows == 0 and elements_per_block % rows == 0:
+            return rows                                <span class="cm"># 两个都能整除 → 就它</span>
+    return 1</pre>
+    <div class="exp"><b>_is_kv_component 白话：</b>像海关看行李——<b>偶数件</b>（才能配对）、<b>每件形状相同</b>、<b>第 1 维恰好等于"每块 token 数"</b>（K/V 的天然特征；其他平面的这维恒为 1，天然错开不误判）。<b>opaque_plane 白话：</b>看不懂内部结构的张量（循环状态、MLA 潜变量）就当<b>黑箱子</b>——不管里面装什么，只按"块"摆好：每块切若干行，一行能塞进一个 UB 队列槽（昇腾内核的硬性要求，一个状态槽动辄 64KB~2MB，不切行塞不下）。<b>_rows_per_block：</b>从 tokens_per_block 往下找第一个"既整除 token 数、又整除元素数"的行数——数学上必有解（1 永远满足）。<b>小白记住：</b>不认识的数据就当"字节快递"整块搬，搬运工不需要懂箱子里是什么。</div>
+    <div class="arrow"><span class="a">↓</span><span>格式 16 / 17 到底长什么样？一张图讲清</span></div>
+  </div>
+  <div class="card">
+    <div class="chead purple"><div class="badge p">R6</div><div><div class="fname">格式 16 vs 格式 17 —— 重排后的两种"装箱方式"</div><div class="fmeta">说明卡：csrc/kernels/multi_layer/block_transfer_contract.md 的合同</div></div><span class="proc" style="background:#6A1B9A">两种集装箱</span></div>
+    <pre class="src"><span class="cm"># 昇腾块传输内核的"收货合同"只接受 4 种格式，relay 用到其中 2 种：</span>
+
+<span class="cm"># 格式 16 = NL_X_TWO_X_NB_BS_NH_HS —— "成对集装箱"：每层装 (K_i, V_i) 一个元组</span>
+  layer_0 = (K_0, V_0)     <span class="cm"># K_0: [块数, 128, 8, 128]，V_0 同形</span>
+  layer_1 = (K_1, V_1)     <span class="cm"># 传输时 K/V 一起搬，一次到位</span>
+  ...                      <span class="cm"># Qwen3-8B：36 个这样的元组</span>
+
+<span class="cm"># 格式 17 = NL_X_NP_X_NB_BS_ONE_HS —— "散货集装箱"：每层装 1 个单头平面元组</span>
+  layer_36 = (plane,)      <span class="cm"># plane: [块数, rows, 1, 每行宽] —— 字节直搬不看内容</span>
+  <span class="cm"># 给循环状态、MLA 潜变量、DSA 索引器这种"黑箱"用</span>
+
+<span class="cm"># 为什么要切行（rows）：内核要求"一行 ≤ 一个 UB 队列槽"</span>
+<span class="cm">#   一个循环状态槽 64KB~2MB，UB 槽远小于它 → 必须切成多行</span></pre>
+    <div class="exp"><b>干什么：</b>把重排后的"装箱方式"讲透。格式 16 是<b>情侣箱</b>——K 和 V 打包一起搬；格式 17 是<b>大宗散货</b>——不拆包按字节整块搬。<b>小白记住：</b>传输内核是个只认四种集装箱的码头吊车；我们全部工作就是让货物重新码进它认识的两种箱子（16 和 17），货物本身（显存字节）从头到尾没动过。</div>
+    <div class="arrow"><span class="a">↓</span><span>最后一步接力：构造函数要用的说明书也换成改写版</span></div>
+  </div>
+
+  <div class="card">
+    <div class="chead green"><div class="badge g">R7</div><div><div class="fname">_RelayAwareKVLayerGroupsManager —— 接力点③</div><div class="fmeta">integration/sglang/unified_layout_relay.py 第 249~260 行 · 真实源码（完整）</div></div><span class="proc" style="background:#00695C">透传子类</span></div>
+    <pre class="src">class _RelayAwareKVLayerGroupsManager(upstream_manager):   <span class="cm"># 继承上游类</span>
+    <span class="cm">"""透传子类：若本次注册发生过桥接，就用改写后的分组声明构造。"""</span>
+
+    def __init__(self, *args, **kwargs):
+        relayed_infos = _RELAYED_INFOS.get()      <span class="cm"># ① 从"结果袋"掏改写后的说明书</span>
+        if relayed_infos is not None:             <span class="cm"># ② 有 → 说明发生过 relay</span>
+            if len(args) &gt; 2:                     <span class="cm"># ③ 位置传参场景：替换第 3 个参数</span>
+                args = (*args[:2], relayed_infos, *args[3:])
+            else:                                 <span class="cm">#    关键字传参场景：按名替换</span>
+                kwargs[<span class="st">"engine_group_infos"</span>] = relayed_infos
+            _RELAYED_INFOS.set(None)              <span class="cm"># ④ 用完清空（一次性）</span>
+        super().__init__(*args, **kwargs)         <span class="cm"># ⑤ 照常调父类构造（透传）</span>
+
+<span class="cm"># 为什么必须换说明书：重排后张量数量变了（72 → 36 个元组），</span>
+<span class="cm"># 原说明书的层下标 [0..71] 指向的已经是错的东西 —— 不换就张冠李戴。</span></pre>
+    <div class="srcline">★ 三段接力收口：入口存说明书（R2）→ 探测器处重排（R3/R4）→ 构造函数处换成改写版（本卡）</div>
+    <div class="exp"><b>干什么：</b>上游有个 `KVLayerGroupsManager`（"分组施工队"）要按说明书搭内核组——我们给它派了个<b>会调包的实习生</b>（同名子类）。<b>怎么执行：</b>实习生开工前先看"结果袋"里有没有改写过的说明书：有 → 偷偷把要用的那份换成改写版；没有 → 什么都不做。然后 `super().__init__` 照常把活干完——<b>父类代码一行没改</b>，行为只在"发生过 relay 的那一次注册"里不同。<b>小白记住：</b>"继承 + 只改 __init__ + 其余全交给 super()"是 Python 里最温和的干预手法；而替换类属性 `npu_cache_context.KVLayerGroupsManager = _RelayAware...` 就让所有后续实例化都用实习生。</div>
+    <div class="arrow g"><span class="a">↓</span><span>格式对了 → 内核点头收货 → KV 正式住进 MP 存储</span></div>
+  </div>
+
+  <!-- ============ 阶段 3：MP 存储 ============ -->
+  <div class="phase phGreen"><span>阶段 3 · MP 存储：两个引擎的公共保险柜</span><span class="sub">格式 16/17 → 块传输内核 → KV 落库，任何实例都能查</span></div>
+
+  <div class="card">
+    <div class="chead green"><div class="badge g">M1</div><div><div class="fname">MP 存储落库（LMCache 上游能力，本仓只管"翻译"）</div><div class="fmeta">说明卡：lmcache server 进程内部（非本仓代码）</div></div><span class="proc" style="background:#2E7D32">公共保险柜</span></div>
+    <pre class="src"><span class="cm"># store 流程收尾：</span>
+<span class="cm">#   prepare_group(格式16/17) → 块传输内核（C++/昇腾CANN）→ KV 字节块进 MP 存储</span>
+<span class="cm">#   地址按"token 前缀的哈希"内容寻址 —— 同样的前缀永远存同样的位置</span>
+<span class="cm">#
+# MP 存储解决图 1 的三个天花板：</span>
+<span class="cm">#   天花板1 池满逐出   → 保险柜容量独立于显存，满了换更大的柜子</span>
+<span class="cm">#   天花板2 重启丢失   → 柜子是独立进程+可落盘，引擎重启它不重启</span>
+<span class="cm">#   天花板3 多实例无共享 → 两个 SGLang 实例连的是同一个柜子</span></pre>
+    <div class="exp"><b>干什么：</b>KV 从此有了"户口"：以 token 前缀哈希为地址，存进独立进程管理的存储（可配共享内存/磁盘）。<b>本仓贡献边界：</b>存储管理是 LMCache 上游的成熟能力；本仓（LMCache-Ascend）只负责前面所有"翻译"工作——把 SGLang 的池切给上游看（钩子 1）、把上游判错的格式重排给昇腾内核看（relay）。翻译通了，上游的整套存储能力直接复用。<b>小白记住：</b>这就是"站在巨人肩膀上"——不重造存储，只修接口。</div>
+    <div class="arrow g"><span class="a">↓</span><span>换一个 SGLang 实例收到相同前缀的请求 —— 见证奇迹</span></div>
+  </div>
+
+  <!-- ============ 阶段 4：req2 热请求 ============ -->
+  <div class="phase phOrange"><span>阶段 4 · req2 热请求：命中 90.25%</span><span class="sub">另一个实例本地没缓存 → 问保险柜 → 整段 KV 回填显存 → prefill 只算零头</span></div>
+
+  <div class="card">
+    <div class="chead orange"><div class="badge o">H1</div><div><div class="fname">req2 到第二个 SGLang 实例 → 本地未命中 → 问 LMCache</div><div class="fmeta">说明卡：scheduler 里的标准三连问（本仓不改这段）</div></div><span class="proc" style="background:#E65100">实例 B</span></div>
+    <pre class="src"><span class="cm"># 用户拿着同样的长前缀来问实例 B（实例 B 自己的 RadixCache 是空的）：</span>
+<span class="cm">#
+# ⑥ get_new_batch_prefill 凑批时，顺序问三个地方：</span>
+<span class="cm">#   ⑦ RadixCache.match_prefix     → 未命中（本实例从没算过这段前缀）</span>
+<span class="cm">#   ⑦' LMCache lookup             → 命中！前缀哈希在 MP 存储里有记录</span>
+<span class="cm">#   ⑦'' 命中长度 = 2795（几乎全命中）</span>
+<span class="cm">#
+# 图 1 的场景走到 ⑦ 就只能"从头算"；这里多了一层"保险柜查询"，</span>
+<span class="cm"># 答案直接改写 ⑧ 的计算量：prefill 从 2795 个 token 缩到几个。</span></pre>
+    <div class="exp"><b>干什么：</b>实例 B 发现本地树缓存没有，但<b>多问了一层</b>——LMCache 在 MP 存储里按前缀哈希一查：有！而且命中 2795 个 token。<b>怎么执行：</b>SGLang 的 prefix 查询本来就支持"外部缓存提供者"接口（这是它的设计，不是我们改的）；LMCache 作为提供者接上，命中信息回填进 batch 的 metadata。<b>小白记住：</b>查询顺序 = 本地树（快但小）→ 外部柜（慢一点但共享、大）。本地没有不代表世界没有。</div>
+    <div class="arrow o"><span class="a">↓</span><span>命中之后：把柜子里的 KV 搬回自己显存</span></div>
+  </div>
+
+  <div class="card">
+    <div class="chead orange"><div class="badge o">H2</div><div><div class="fname">retrieve：块传输内核反向搬运 → 回填实例 B 的 NPU 池</div><div class="fmeta">说明卡：格式 16/17 的"逆过程"（本仓钩子铺好的路）</div></div><span class="proc" style="background:#E65100">KV 回填大弓线</span></div>
+    <pre class="src"><span class="cm"># retrieve = store 的镜像：</span>
+<span class="cm">#   MP 存储 → 块传输内核（读格式 16 的 (K_i,V_i) / 格式 17 的平面）</span>
+<span class="cm">#   → 按页写入实例 B 的 k_buffer / v_buffer 对应槽位</span>
+<span class="cm">#
+# 这一步能走通，靠的正是阶段 1/2 的翻译工作：</span>
+<span class="cm">#   实例 B 的池 = 同样被钩子 1 切成了 36 层视图（形状和存进去时一模一样）</span>
+<span class="cm">#   存进去时是格式 16/17 → 现在按同样的格式读回来 → 形状严丝合缝</span>
+<span class="cm">#
+# 结果：2795 个 token 的 36 层 K/V 数十 GB 级数据"整块直达"显存，</span>
+<span class="cm"># 跳过了 36 层 Transformer 的全部前向计算。</span></pre>
+    <div class="exp"><b>干什么：</b>把保险柜里的 KV 整块搬回实例 B 的显存。<b>为什么能"严丝合缝"：</b>存和取用的是<b>同一套格式合同</b>（16/17）——阶段 2 relay 重排时不只是"能存进去"，还保证了将来任何装了同样钩子的实例都能按同样格式读出来。<b>省了什么：</b>2795 token × 36 层的矩阵乘、attention 全免——这是 TTFT（首字延迟）从秒级降到百毫秒级的全部秘密。<b>小白记住：</b>缓存命中省的不是"读写"，是<b>几十亿次浮点乘加</b>。</div>
+    <div class="arrow o"><span class="a">↓</span><span>KV 到位 → prefill 只算真正的"新内容"</span></div>
+  </div>
+
+  <div class="card">
+    <div class="chead orange"><div class="badge o">H3</div><div><div class="fname">prefill 只算零头 → 逐 token 生成 → 回答</div><div class="fmeta">说明卡：⑧~⑰ 和图 1 完全一致，只是计算量从 2795 变成 ~8</div></div><span class="proc" style="background:#E65100">实例 B</span></div>
+    <pre class="src"><span class="cm"># match 返回 2795 → 真正要 prefill 的 token 只剩：</span>
+<span class="cm">#   新问题部分 + 模板收尾 ≈ 8 个 token（2795 → 8，约 350 倍计算量差）</span>
+<span class="cm">#
+# 之后 ⑧~⑰ 与图 1 完全相同：凑批 → 8 token 的 prefill → 逐 token decode</span>
+<span class="cm">#   → check_finished → cache_finished_req → Detokenizer → SSE 流式回给用户</span></pre>
+    <div class="exp"><b>干什么：</b>收尾——命中把"重读一遍 3 千页的书"变成"翻到书签那页接着读"。<b>怎么执行：</b>SGLang 拿到"已命中 2795"的元数据后，get_new_batch_prefill 自动只把剩余 8 个 token 塞进前向——这部分是 SGLang 原生能力（图 1 里本地树命中也是这么走捷径的），我们零改动。<b>小白记住：</b>缓存系统的价值公式 = 命中率 × 单次节省。本图两头的钩子负责"让命中成为可能"，中间的复用是引擎自己的老本事。</div>
+    <div class="arrow"><span class="a">↓</span><span>最后：这一切在真实 benchmark 里的数字</span></div>
+  </div>
+
+  <!-- ============ 阶段 5：实测 ============ -->
+  <div class="phase phRed"><span>阶段 5 · 实测数字与一页总结</span><span class="sub">115.120.90.25 双模型 · generated-shared-prefix benchmark</span></div>
+
+  <div class="card">
+    <div class="chead red"><div class="badge r">X1</div><div><div class="fname">benchmark 实测：90.25% 命中率</div><div class="fmeta">验证命令与结果（d8defde 代码实测）</div></div><span class="proc" style="background:#B71C1C">实测</span></div>
+    <pre class="src"><span class="cm"># 服务器 115.120.90.25 上的高并发前缀复用测试：</span>
+python3 -m lmcache.benchmark.generated_shared_prefix \
+    --host 127.0.0.1 --port <span class="st">31001</span> \
+    --request-rate inf \                  <span class="cm"># 无限并发：请求像洪水一样涌进来</span>
+    --num-prompts <span class="st">32</span> ...               <span class="cm"># 32 路并发，同一份长共享前缀</span>
+
+<span class="cm"># 关键结果：</span>
+<span class="cm">#   cache hit rate = 90.25%        ← 三十二路请求里九成完全吃上了缓存</span>
+<span class="cm">#   未命中那 ~10% = 首发请求（必须有人先算一遍）+ 尾部新 token</span>
+<span class="cm">#   TTFT 显著下降（prefill 2795 → 个位数 token）</span>
+<span class="cm">#   对比基线：无缓存时 32 路并发要把同一段前缀算 32 遍</span></pre>
+    <div class="exp"><b>干什么：</b>用数字证明整条链路真实在工作。<b>90.25% 怎么读：</b>32 路并发共享同一个 2795 token 前缀——第 1 路必须冷启动全算（这是缓存的固有成本），之后每一路都该命中；90.25% = 命中理想值 96.9% 扣掉启动窗口和前缀尾部的正常损耗。<b>小白记住：</b>评测缓存系统就看两个数——<b>命中率</b>（多少请求吃上了缓存）和 <b>命中路径的延迟</b>（吃到缓存后快了多少）。</div>
+    <div class="arrow"><span class="a">↓</span><span>一页总结：3 个文件、7 个钩子、4 个阶段</span></div>
+  </div>
+
+  <div class="card">
+    <div class="chead gray"><div class="badge k">✔</div><div><div class="fname">一页总结 —— 图 2 全链路速查</div><div class="fmeta">3 个钩子文件 · 7 个函数级钩子 · 4 个阶段</div></div><span class="proc" style="background:#37474F">背下这张就够</span></div>
+    <pre class="src"><span class="cm">┌─ 文件 1 lmcache_ascend/__init__.py —— 总开关（import 瞬间执行）────────────┐</span>
+<span class="cm">│  A 激活主流程：垫懒代理 → 认进程身份 → 引擎进程装钩子 → 无条件装 relay      │</span>
+<span class="cm">│  B _is_sglang_runtime：查 sys.modules/argv 判断"我在哪个进程"              │</span>
+<span class="cm">│  F _seed_partial_lmcache_device_ops：懒代理防半初始化 ImportError          │</span>
+<span class="cm">└──────────────────────────────────────────────────────────────────────────┘</span>
+<span class="cm">┌─ 文件 2 npu_pool_views.py —— 引擎侧：把池"切"给 LMCache 看（4 钩子）───────┐</span>
+<span class="cm">│  P2 install_npu_pool_views：monkey-patch 五步曲换掉 _resolve_pool_tensors  │</span>
+<span class="cm">│  P3 stacked_pool_views：[36,2053,128,8,128] → 72 个 [262784,8,128] 视图   │</span>
+<span class="cm">│  P4 _per_layer_slot_native：每层一个 reshape(-1,头,维) 折叠页维（零拷贝）   │</span>
+<span class="cm">│  P5 _looks_like_mla_family：duck-typing 安检，MLA 不碰（fail loud）        │</span>
+<span class="cm">│  P6 DSV4 三兄弟：多维压平 / 剔除不对齐池 / 校验兜底（DeepSeek-V4 专用）    │</span>
+<span class="cm">└──────────────────────────────────────────────────────────────────────────┘</span>
+<span class="cm">┌─ 文件 3 unified_layout_relay.py —— server 侧：把格式"重排"给内核看 ────────┐</span>
+<span class="cm">│  R2 create_cache_context_with_relay：入口存说明书进 ContextVar 传令袋     │</span>
+<span class="cm">│  R3 detect_with_relay：拦探测器，"看货再说"只动 SGLang 的单                │</span>
+<span class="cm">│  R4 relay_sglang_registration：72 散张量 → 36 个 (K,V) 元组（格式16）     │</span>
+<span class="cm">│  R7 _RelayAwareKVLayerGroupsManager：透传子类，构造时换改写版说明书       │</span>
+<span class="cm">└──────────────────────────────────────────────────────────────────────────┘</span>
+<span class="cm">   效果：req2 在另一个实例命中 90.25%，prefill 2795→8 个 token，TTFT 大降。</span>
+<span class="cm">   手法清单：monkey-patch / duck-typing / 零拷贝 reshape / ContextVar 三段接力</span>
+<span class="cm">            / 幂等盖章 / try-except 安全带 / fail-loud 放手 —— 全是纯 Python 惯用技法</span></pre>
+    <div class="exp"><b>给小白的最后一句话：</b>这整套系统没有改 SGLang 或 LMCache 的任何一行源码——全部魔法都是"在 import 的瞬间，把别人家类的几个方法换成自己的版本"，再配上"零拷贝视图"这种不搬数据的巧劲。理解了 <b>monkey-patch 五步曲</b>和<b>七步零拷贝链</b>（切层→折叠→配对→重看→传袋→重排→换册），你就理解了 LMCache-Ascend 的全部工程手法。</div>
+  </div>
+
+</div>
+</body>
+</html>
