@@ -49,12 +49,27 @@
   .phOrange { background: linear-gradient(90deg,#E65100,#FFA726); }
   .phRed { background: linear-gradient(90deg,#B71C1C,#EF5350); }
   .phGray { background: linear-gradient(90deg,#37474F,#78909C); }
+  /* ===== 代码归属标注（叠加在进程配色之上） ===== */
+  .card { border-left: 12px solid #9E9E9E; }
+  .card.own-sg  { border-left-color: #1565C0; }
+  .card.own-asc { border-left-color: #2E7D32; }
+  .card.own-new { border-left-color: #E65100; }
+  .card.own-mix { border-left-color: #00838F; }
+  .card.own-doc { border-left-color: #9E9E9E; }
+  .own { margin-left: 10px; font-size: 11.5px; font-weight: bold; padding: 4px 12px; border-radius: 5px;
+         color: #fff; white-space: nowrap; }
+  .own.sg  { background:#1565C0; } .own.asc { background:#2E7D32; }
+  .own.new { background:#E65100; } .own.mix { background:#00838F; }
+  .own.doc { background:#757575; }
+  .nl { background: rgba(255,112,67,0.28); }   /* 混合卡里：本次新增/修改的源码行 */
+  .ownlegend { display:flex; gap:12px; margin:-12px 0 24px; flex-wrap:wrap; align-items:center; }
+  .ownlegend .t { font-size:13px; font-weight:bold; color:#37474F; }
 </style>
 </head>
 <body>
 <div class="wrap">
   <div class="title">图 1·小白版 · 单 SGLang 一次推理请求 · 源码级调用讲解</div>
-  <div class="subtitle">Qwen3-8B @115.120.90.25 · 每张卡片 = 调用图里的一个方块：函数源码（关键部分）+ 中文注释 + 小白讲解 · 绿色框=SGLang 原生代码（本仓库零改动）</div>
+  <div class="subtitle">Qwen3-8B @115.120.90.25 · 每张卡片 = 调用图里的一个方块：函数源码（关键部分）+ 中文注释 + 小白讲解 · 卡片左侧<b>蓝色带 = SGLang 源码（本仓库零改动）</b>；卡片头部颜色 = 所在进程</div>
   <div class="legend">
     <span class="lg lgC">客户端（你的终端）</span>
     <span class="lg lgT">Tokenizer 进程（HTTP 门面）</span>
@@ -64,11 +79,19 @@
     <span class="lg lgK">说明卡片（不是函数）</span>
   </div>
 
+  <div class="ownlegend"><span class="t">代码归属（卡片左侧色带 = 右上徽章）：</span>
+    <span class="lg" style="background:#1565C0">SGLang 源码（零改动）</span>
+    <span class="lg" style="background:#2E7D32">本仓库原有代码</span>
+    <span class="lg" style="background:#E65100">本仓库本次新增/修改</span>
+    <span class="lg" style="background:#00838F">本仓库原有+本次修改混合</span>
+    <span class="lg" style="background:#757575">说明卡/客户端动作（无代码）</span>
+  </div>
+
   <!-- ============ 启动阶段 ============ -->
   <div class="phase phGray"><span>启动阶段</span><span class="sub">为什么是 3 个进程？各管什么？</span></div>
 
-  <div class="card">
-    <div class="chead gray"><div class="badge k">⌂</div><div><div class="fname">launch_server()</div><div class="fmeta">sglang/srt/entrypoints/http_server.py</div></div><span class="proc" style="background:#37474F">启动总指挥</span></div>
+  <div class="card own-sg">
+    <div class="chead gray"><div class="badge k">⌂</div><div><div class="fname">launch_server()</div><div class="fmeta">sglang/srt/entrypoints/http_server.py</div></div><span class="proc" style="background:#37474F">启动总指挥</span><span class="own sg">SGLang</span></div>
     <pre class="src">python -m sglang.launch_server --model-path Qwen/Qwen3-8B --port 31001 ...
 <span class="cm"># ↑ 你在终端敲的启动命令，其实是启动了 1 个 HTTP 服务 + 3 个 worker 进程：</span>
 
@@ -80,8 +103,8 @@
     <div class="arrow"><span class="a">↓</span><span>Scheduler 启动时顺手把"记忆仓库"建好了</span><span class="why">下一个卡片就是 KV 池——后面所有故事都围着它转</span></div>
   </div>
 
-  <div class="card">
-    <div class="chead green"><div class="badge g">▤</div><div><div class="fname">init_memory_pool() —— KV 池长什么样</div><div class="fmeta">sglang/srt/model_executor/model_runner.py（节选·精简）</div></div><span class="proc" style="background:#2E7D32">Scheduler 进程</span></div>
+  <div class="card own-sg">
+    <div class="chead green"><div class="badge g">▤</div><div><div class="fname">init_memory_pool() —— KV 池长什么样</div><div class="fmeta">sglang/srt/model_executor/model_runner.py（节选·精简）</div></div><span class="proc" style="background:#2E7D32">Scheduler 进程</span><span class="own sg">SGLang</span></div>
     <pre class="src">self.token_to_kv_pool = NPUMHATokenToKVPool(
     size = <span class="st">262656</span>,      <span class="cm"># 一共能记 26 万个 token —— 池就这么大，满了就得扔</span>
     page_size = <span class="st">128</span>,     <span class="cm"># 128 个 token 一页，KV 按页管理</span>
@@ -102,8 +125,8 @@ v_buffer.shape == [<span class="st">36</span>, <span class="st">2053</span>, <sp
   <!-- ============ 冷请求主线 ============ -->
   <div class="phase phBlue"><span>冷请求 req1（缓存全空）</span><span class="sub">蓝线：①~⑮ 全量 prefill 2795 token → 逐 token 吐答案</span></div>
 
-  <div class="card">
-    <div class="chead gray"><div class="badge k">①</div><div><div class="fname">curl POST /v1/chat/completions</div><div class="fmeta">你的终端（客户端动作，不是函数）</div></div><span class="proc" style="background:#546E7A">客户端</span></div>
+  <div class="card own-doc">
+    <div class="chead gray"><div class="badge k">①</div><div><div class="fname">curl POST /v1/chat/completions</div><div class="fmeta">你的终端（客户端动作，不是函数）</div></div><span class="proc" style="background:#546E7A">客户端</span><span class="own doc">说明</span></div>
     <pre class="src">curl http://127.0.0.1:<span class="st">31001</span>/v1/chat/completions -H <span class="st">"Content-Type: application/json"</span> -d <span class="st">'{
   "messages": [{"role":"user","content":"介绍一下昇腾910B4..."}],  <span class="cm">← 你的问题</span>
   "temperature": 0,       <span class="cm">← 贪心解码：每次都选概率最大的词，答案稳定可复现</span>
@@ -114,8 +137,8 @@ v_buffer.shape == [<span class="st">36</span>, <span class="st">2053</span>, <sp
     <div class="arrow"><span class="a">↓</span><span>FastAPI 把请求交给 openai 协议的入口函数</span></div>
   </div>
 
-  <div class="card">
-    <div class="chead blue"><div class="badge">②</div><div><div class="fname">v1_chat_completions()</div><div class="fmeta">sglang/srt/entrypoints/openai/serving_chat.py（节选·精简）</div></div><span class="proc" style="background:#00695C">Tokenizer 进程</span></div>
+  <div class="card own-sg">
+    <div class="chead blue"><div class="badge">②</div><div><div class="fname">v1_chat_completions()</div><div class="fmeta">sglang/srt/entrypoints/openai/serving_chat.py（节选·精简）</div></div><span class="proc" style="background:#00695C">Tokenizer 进程</span><span class="own sg">SGLang</span></div>
     <pre class="src"><span class="cm">@app.post("/v1/chat/completions")</span>
 async def v1_chat_completions(request: ChatCompletionRequest):
     <span class="cm"># 1. 把 OpenAI 格式的 messages 拼成一段纯文本（套聊天模板）</span>
@@ -130,8 +153,8 @@ async def v1_chat_completions(request: ChatCompletionRequest):
     <div class="arrow"><span class="a">↓</span><span>generate_request() → handle_request()</span><span class="why">文字还没变数字，下一步变</span></div>
   </div>
 
-  <div class="card">
-    <div class="chead blue"><div class="badge">③</div><div><div class="fname">handle_request() —— 文字 → token 数字</div><div class="fmeta">sglang/srt/managers/tokenizer_manager.py（节选·精简）</div></div><span class="proc" style="background:#00695C">Tokenizer 进程</span></div>
+  <div class="card own-sg">
+    <div class="chead blue"><div class="badge">③</div><div><div class="fname">handle_request() —— 文字 → token 数字</div><div class="fmeta">sglang/srt/managers/tokenizer_manager.py（节选·精简）</div></div><span class="proc" style="background:#00695C">Tokenizer 进程</span><span class="own sg">SGLang</span></div>
     <pre class="src">async def handle_request(request):
     <span class="cm"># 核心：调用分词器把文字变成 token id 序列（2795 个整数）</span>
     input_ids = tokenizer.encode(request.text)      <span class="cm">→ [151644, 872, ..., 151645]  共 2795 个</span>
@@ -143,8 +166,8 @@ async def v1_chat_completions(request: ChatCompletionRequest):
     <div class="arrow"><span class="a">↓</span><span>TokenizedGenerateReqInput 穿过 ZMQ 消息队列</span><span class="why">进程间传纸条，互不阻塞</span></div>
   </div>
 
-  <div class="card">
-    <div class="chead gray"><div class="badge k">④</div><div><div class="fname">ZMQ 消息总线（不是函数，是管道）</div><div class="fmeta">3 个进程之间的"传纸条"系统</div></div><span class="proc" style="background:#546E7A">说明卡片</span></div>
+  <div class="card own-doc">
+    <div class="chead gray"><div class="badge k">④</div><div><div class="fname">ZMQ 消息总线（不是函数，是管道）</div><div class="fmeta">3 个进程之间的"传纸条"系统</div></div><span class="proc" style="background:#546E7A">说明卡片</span><span class="own doc">说明</span></div>
     <pre class="src"><span class="cm">Tokenizer ──(TokenizedGenerateReqInput: 2795 个数字)──▶ Scheduler</span>
 <span class="cm">Scheduler ──(BatchTokenIDOut: 每步 1 个新 token)───────▶ Detokenizer</span>
 <span class="cm">Detokenizer ──(DecodedGenerateReqOutput: 变回的文字)───▶ Tokenizer ──(SSE)──▶ 你的 curl</span>
@@ -153,8 +176,8 @@ async def v1_chat_completions(request: ChatCompletionRequest):
     <div class="arrow"><span class="a">↓</span><span>Scheduler 的 recv_requests() 收到纸条</span></div>
   </div>
 
-  <div class="card">
-    <div class="chead blue"><div class="badge">⑤</div><div><div class="fname">recv_requests() + process_input_requests()</div><div class="fmeta">sglang/srt/managers/scheduler.py（节选·精简）</div></div><span class="proc" style="background:#1565C0">Scheduler 进程</span></div>
+  <div class="card own-sg">
+    <div class="chead blue"><div class="badge">⑤</div><div><div class="fname">recv_requests() + process_input_requests()</div><div class="fmeta">sglang/srt/managers/scheduler.py（节选·精简）</div></div><span class="proc" style="background:#1565C0">Scheduler 进程</span><span class="own sg">SGLang</span></div>
     <pre class="src"><span class="cm"># Scheduler 是个死循环（每 ~几毫秒一轮）：收请求 → 凑批 → 算 → 回</span>
 recv_reqs = self.recv_requests()          <span class="cm">← 从 ZMQ 收纸条（⑤）</span>
 <span class="kw">for</span> req <span class="kw">in</span> recv_reqs:
@@ -170,8 +193,8 @@ def process_input_requests(req):
     <div class="arrow"><span class="a">↓</span><span>每轮循环都问：凑一批 prefill？</span><span class="why">关键决策：哪些请求一起算、缓存命中多少</span></div>
   </div>
 
-  <div class="card">
-    <div class="chead blue"><div class="badge">⑥</div><div><div class="fname">get_new_batch_prefill() —— 凑批 + 查缓存</div><div class="fmeta">sglang/srt/managers/scheduler.py（节选·精简）</div></div><span class="proc" style="background:#1565C0">Scheduler 进程</span></div>
+  <div class="card own-sg">
+    <div class="chead blue"><div class="badge">⑥</div><div><div class="fname">get_new_batch_prefill() —— 凑批 + 查缓存</div><div class="fmeta">sglang/srt/managers/scheduler.py（节选·精简）</div></div><span class="proc" style="background:#1565C0">Scheduler 进程</span><span class="own sg">SGLang</span></div>
     <pre class="src">adder = PrefillAdder(self.token_to_kv_pool, ...)     <span class="cm">← 预算管理员：算显存/页够不够</span>
 <span class="kw">for</span> req <span class="kw">in</span> self.waiting_queue:
     <span class="cm"># ★ 全图最重要的一个调用：去前缀树查"这段开头之前算过没有"</span>
@@ -185,8 +208,8 @@ batch = adder.make_batch()
     <div class="arrow"><span class="a">↓</span><span>match_prefix 到底怎么查的？展开看 ⑦</span><span class="why">这是单 SGLang 唯一的"缓存层"</span></div>
   </div>
 
-  <div class="card">
-    <div class="chead blue"><div class="badge">⑦</div><div><div class="fname">RadixCache.match_prefix() —— 前缀树查找</div><div class="fmeta">sglang/srt/mem_cache/radix_cache.py（节选·精简）</div></div><span class="proc" style="background:#1565C0">Scheduler 进程</span></div>
+  <div class="card own-sg">
+    <div class="chead blue"><div class="badge">⑦</div><div><div class="fname">RadixCache.match_prefix() —— 前缀树查找</div><div class="fmeta">sglang/srt/mem_cache/radix_cache.py（节选·精简）</div></div><span class="proc" style="background:#1565C0">Scheduler 进程</span><span class="own sg">SGLang</span></div>
     <pre class="src">def match_prefix(self, key_token_ids: List[int]):
     <span class="cm"># 基数树：把历史请求的开头"链"成一棵树，相同的开头共享同一条链</span>
     node = self.root
@@ -206,8 +229,8 @@ batch = adder.make_batch()
     <div class="arrow"><span class="a">↓</span><span>凑好的 ScheduleBatch 进 ModelRunner</span><span class="why">开始真正碰 NPU</span></div>
   </div>
 
-  <div class="card">
-    <div class="chead blue"><div class="badge">⑧</div><div><div class="fname">forward_batch_generation() → forward_extend()</div><div class="fmeta">sglang/srt/model_executor/forward_batch_generation.py（节选·精简）</div></div><span class="proc" style="background:#1565C0">Scheduler 进程</span></div>
+  <div class="card own-sg">
+    <div class="chead blue"><div class="badge">⑧</div><div><div class="fname">forward_batch_generation() → forward_extend()</div><div class="fmeta">sglang/srt/model_executor/forward_batch_generation.py（节选·精简）</div></div><span class="proc" style="background:#1565C0">Scheduler 进程</span><span class="own sg">SGLang</span></div>
     <pre class="src">def forward_batch_generation(batch: ScheduleBatch):
     fb = ForwardBatch.init_new(batch)        <span class="cm"># 批的"施工图"：token 拼一起、位置、attention 掩码</span>
     <span class="kw">if</span> fb.forward_mode == ForwardMode.EXTEND:   <span class="cm"># prefill 批 → 走 extend 路线</span>
@@ -219,8 +242,8 @@ batch = adder.make_batch()
     <div class="arrow"><span class="a">↓</span><span>一层一层进 Transformer</span><span class="why">36 层，每层结构相同</span></div>
   </div>
 
-  <div class="card">
-    <div class="chead blue"><div class="badge">⑨</div><div><div class="fname">Qwen3DecoderLayer.forward() —— 一层 Transformer</div><div class="fmeta">sglang/srt/models/qwen3.py（节选·精简）</div></div><span class="proc" style="background:#1565C0">Scheduler 进程</span></div>
+  <div class="card own-sg">
+    <div class="chead blue"><div class="badge">⑨</div><div><div class="fname">Qwen3DecoderLayer.forward() —— 一层 Transformer</div><div class="fmeta">sglang/srt/models/qwen3.py（节选·精简）</div></div><span class="proc" style="background:#1565C0">Scheduler 进程</span><span class="own sg">SGLang</span></div>
     <pre class="src">def forward(self, positions, forward_batch):
     <span class="cm"># 就 4 步，36 层各来一遍：</span>
     residual = hidden_states
@@ -234,8 +257,8 @@ batch = adder.make_batch()
     <div class="arrow"><span class="a">↓</span><span>attn() 背后是昇腾的融合注意力算子 + KV 写池</span></div>
   </div>
 
-  <div class="card">
-    <div class="chead blue"><div class="badge">⑩</div><div><div class="fname">FlashAttentionBackend.forward_extend()</div><div class="fmeta">sglang/srt/layers/attention/flashattention_backend.py（昇腾 NPU 路径·节选）</div></div><span class="proc" style="background:#1565C0">Scheduler 进程</span></div>
+  <div class="card own-sg">
+    <div class="chead blue"><div class="badge">⑩</div><div><div class="fname">FlashAttentionBackend.forward_extend()</div><div class="fmeta">sglang/srt/layers/attention/flashattention_backend.py（昇腾 NPU 路径·节选）</div></div><span class="proc" style="background:#1565C0">Scheduler 进程</span><span class="own sg">SGLang</span></div>
     <pre class="src">def forward_extend(self, q, k, v, layer, forward_batch):
     <span class="cm"># 0. ★ 先把本批新 token 的 K/V 存进池（这就是"缓存写入"发生的地方！）</span>
     save_kv_cache_layer(layer, k, v, forward_batch)      <span class="cm">→ 调 ⑪ set_kv_buffer()</span>
@@ -251,8 +274,8 @@ batch = adder.make_batch()
     <div class="arrow"><span class="a">↓</span><span>set_kv_buffer() 具体怎么写池？</span><span class="why">看清楚写入的形状</span></div>
   </div>
 
-  <div class="card">
-    <div class="chead green"><div class="badge g">⑪</div><div><div class="fname">set_kv_buffer() —— KV 写入池</div><div class="fmeta">sglang/srt/mem_cache/memory_pool.py（节选·精简）</div></div><span class="proc" style="background:#2E7D32">NPU KV 池</span></div>
+  <div class="card own-sg">
+    <div class="chead green"><div class="badge g">⑪</div><div><div class="fname">set_kv_buffer() —— KV 写入池</div><div class="fmeta">sglang/srt/mem_cache/memory_pool.py（节选·精简）</div></div><span class="proc" style="background:#2E7D32">NPU KV 池</span><span class="own sg">SGLang</span></div>
     <pre class="src">def set_kv_buffer(self, layer_id, cache_loc, k, v):
     <span class="cm"># cache_loc: 本批每个 token 该写进池的哪些格子（free_slots 里领的号）</span>
     k = k.view(-1, 8, 128)              <span class="cm"># [本批token数, 头数, 头维]</span>
@@ -264,8 +287,8 @@ batch = adder.make_batch()
     <div class="arrow"><span class="a">↓</span><span>36 层全部跑完 → 到采样了</span></div>
   </div>
 
-  <div class="card">
-    <div class="chead blue"><div class="badge">⑫</div><div><div class="fname">Sampler.forward() —— 选出下一个词</div><div class="fmeta">sglang/srt/layers/sampler.py（节选·精简）</div></div><span class="proc" style="background:#1565C0">Scheduler 进程</span></div>
+  <div class="card own-sg">
+    <div class="chead blue"><div class="badge">⑫</div><div><div class="fname">Sampler.forward() —— 选出下一个词</div><div class="fmeta">sglang/srt/layers/sampler.py（节选·精简）</div></div><span class="proc" style="background:#1565C0">Scheduler 进程</span><span class="own sg">SGLang</span></div>
     <pre class="src">def forward(logits):                    <span class="cm"># logits: 词表里每个词的"分数"（Qwen3 词表 ~15万）</span>
     <span class="kw">if</span> temperature == 0:                 <span class="cm"># 贪心：直接拿分数最高的</span>
         next_token_ids = logits.argmax(dim=-1)   <span class="cm"># 2795 个位置 → 取最后 1 个位置</span>
@@ -276,8 +299,8 @@ batch = adder.make_batch()
     <div class="arrow"><span class="a">↓</span><span>新 token 回到 Scheduler：检查写完了吗？</span></div>
   </div>
 
-  <div class="card">
-    <div class="chead blue"><div class="badge">⑬</div><div><div class="fname">check_finished() + 写回请求状态</div><div class="fmeta">sglang/srt/managers/scheduler.py（节选·精简）</div></div><span class="proc" style="background:#1565C0">Scheduler 进程</span></div>
+  <div class="card own-sg">
+    <div class="chead blue"><div class="badge">⑬</div><div><div class="fname">check_finished() + 写回请求状态</div><div class="fmeta">sglang/srt/managers/scheduler.py（节选·精简）</div></div><span class="proc" style="background:#1565C0">Scheduler 进程</span><span class="own sg">SGLang</span></div>
     <pre class="src"><span class="kw">for</span> i, req <span class="kw">in</span> enumerate(batch.reqs):
     req.output_ids.append(next_token_ids[i])      <span class="cm"># 档案袋里的答案 +1 个字</span>
     <span class="kw">if</span> req.check_finished():                   <span class="cm"># 满 128 个？或碰到 &lt;|im_end|&gt;？</span>
@@ -288,8 +311,8 @@ batch = adder.make_batch()
     <div class="arrow"><span class="a">↓</span><span>decode 循环：一次一个字 × 128 次</span><span class="why">和 prefill 走不同算子路径</span></div>
   </div>
 
-  <div class="card">
-    <div class="chead blue"><div class="badge">⑭</div><div><div class="fname">forward_decode() —— 每步 1 token 的循环</div><div class="fmeta">sglang/srt/model_executor/forward_batch_generation.py（节选·精简）</div></div><span class="proc" style="background:#1565C0">Scheduler 进程</span></div>
+  <div class="card own-sg">
+    <div class="chead blue"><div class="badge">⑭</div><div><div class="fname">forward_decode() —— 每步 1 token 的循环</div><div class="fmeta">sglang/srt/model_executor/forward_batch_generation.py（节选·精简）</div></div><span class="proc" style="background:#1565C0">Scheduler 进程</span><span class="own sg">SGLang</span></div>
     <pre class="src">def forward_decode(forward_batch):
     <span class="cm"># decode 批：每个请求只带 1 个 token（刚生成的那个）</span>
     <span class="cm"># 1 个新 token 的 Q × 全部 2795+1 个历史 K/V → 算出下一个词</span>
@@ -300,8 +323,8 @@ batch = adder.make_batch()
     <div class="arrow"><span class="a">↓</span><span>写满 128 个 token → FINISHED → 收尾</span></div>
   </div>
 
-  <div class="card">
-    <div class="chead blue"><div class="badge">⑮</div><div><div class="fname">cache_finished_req() → RadixCache.insert()</div><div class="fmeta">sglang/srt/managers/scheduler.py + mem_cache/radix_cache.py（节选·精简）</div></div><span class="proc" style="background:#1565C0">Scheduler 进程</span></div>
+  <div class="card own-sg">
+    <div class="chead blue"><div class="badge">⑮</div><div><div class="fname">cache_finished_req() → RadixCache.insert()</div><div class="fmeta">sglang/srt/managers/scheduler.py + mem_cache/radix_cache.py（节选·精简）</div></div><span class="proc" style="background:#1565C0">Scheduler 进程</span><span class="own sg">SGLang</span></div>
     <pre class="src">def cache_finished_req(self, req):
     <span class="cm"># 请求结束：把它"开头部分"的 KV 挂到前缀树上，供后人命中</span>
     self.radix_cache.insert(req.input_ids + req.output_ids[:-1], req.last_node,
@@ -315,8 +338,8 @@ batch = adder.make_batch()
     <div class="arrow"><span class="a">↓</span><span>答案 token 已生成完毕 → 送去变回文字</span></div>
   </div>
 
-  <div class="card">
-    <div class="chead purple"><div class="badge p">⑯</div><div><div class="fname">DetokenizerManager.recv_msgs() → decode_streams()</div><div class="fmeta">sglang/srt/managers/detokenizer_manager.py（节选·精简）</div></div><span class="proc" style="background:#6A1B9A">Detokenizer 进程</span></div>
+  <div class="card own-sg">
+    <div class="chead purple"><div class="badge p">⑯</div><div><div class="fname">DetokenizerManager.recv_msgs() → decode_streams()</div><div class="fmeta">sglang/srt/managers/detokenizer_manager.py（节选·精简）</div></div><span class="proc" style="background:#6A1B9A">Detokenizer 进程</span><span class="own sg">SGLang</span></div>
     <pre class="src">msg = self.recv_msgs()              <span class="cm">← 从 ZMQ 收 Scheduler 推来的每步新 token</span>
 <span class="kw">for</span> read_ids, out_chunk <span class="kw">in</span> self.decode_streams(rid, read_ids, new_ids):
     <span class="cm"># 增量反解码：只把"新到的那几个数字"变字，不重算整句</span>
@@ -326,8 +349,8 @@ batch = adder.make_batch()
     <div class="arrow"><span class="a">↓</span><span>文字片段回到 Tokenizer 进程 → SSE 推给用户</span></div>
   </div>
 
-  <div class="card">
-    <div class="chead blue"><div class="badge">⑰</div><div><div class="fname">handle_loop() → _handle_batch_output() —— SSE 推流</div><div class="fmeta">sglang/srt/managers/tokenizer_manager.py（节选·精简）</div></div><span class="proc" style="background:#00695C">Tokenizer 进程</span></div>
+  <div class="card own-sg">
+    <div class="chead blue"><div class="badge">⑰</div><div><div class="fname">handle_loop() → _handle_batch_output() —— SSE 推流</div><div class="fmeta">sglang/srt/managers/tokenizer_manager.py（节选·精简）</div></div><span class="proc" style="background:#00695C">Tokenizer 进程</span><span class="own sg">SGLang</span></div>
     <pre class="src">async def handle_loop(self):            <span class="cm"># Tokenizer 进程的收件循环</span>
     <span class="kw">while</span> True:
         msg = await self.recv_from_detokenizer()
@@ -341,8 +364,8 @@ batch = adder.make_batch()
   <!-- ============ 热请求捷径 ============ -->
   <div class="phase phOrange"><span>热请求 req2（同 prompt 再发一次）</span><span class="sub">橙线捷径：只重走 ②③ → ⑥⑦ 直接命中 2795 → 跳过整个 prefill</span></div>
 
-  <div class="card">
-    <div class="chead orange"><div class="badge o">㉑</div><div><div class="fname">match_prefix() 这次命中了</div><div class="fmeta">同一函数第二次调用——但树里已经有货了</div></div><span class="proc" style="background:#E65100">捷径</span></div>
+  <div class="card own-doc">
+    <div class="chead orange"><div class="badge o">㉑</div><div><div class="fname">match_prefix() 这次命中了</div><div class="fmeta">同一函数第二次调用——但树里已经有货了</div></div><span class="proc" style="background:#E65100">捷径</span><span class="own doc">说明</span></div>
     <pre class="src"><span class="cm"># req1 结束时 ⑮ 把 2795 个 token 的链挂上了树，KV 还躺在池里没被逐出</span>
 prefix_indices, node = tree_cache.match_prefix(req2.fill_ids)
 <span class="cm">#   → 命中！prefix_indices = 2795 个槽位号（req1 算过的 KV 全部可复用）</span>
@@ -356,30 +379,30 @@ prefix_indices, node = tree_cache.match_prefix(req2.fill_ids)
   <!-- ============ 天花板 ============ -->
   <div class="phase phRed"><span>单 SGLang 的三个天花板</span><span class="sub">为什么需要 LMCache：前缀 KV 是"数据资产"，不该被进程绑死</span></div>
 
-  <div class="card">
-    <div class="chead red"><div class="badge r">1</div><div><div class="fname">池容量逐出 = 命中率归零</div><div class="fmeta">radix_cache 的 evict 路径</div></div></div>
+  <div class="card own-doc">
+    <div class="chead red"><div class="badge r">1</div><div><div class="fname">池容量逐出 = 命中率归零</div><div class="fmeta">radix_cache 的 evict 路径</div></div><span class="own doc">说明</span></div>
     <pre class="src"><span class="cm"># 池只有 262656 个格子。高并发长前缀时（比如 64 组 × 4096 前缀 = 26 万）</span>
 <span class="cm"># 老的前缀 KV 被 LRU 逐出，树节点变"空壳"（inflight-locked 之外全可逐）</span>
 <span class="cm"># → 下次同前缀请求来：match_prefix 只能命中到被逐出的位置 → 大部分重算</span></pre>
     <div class="exp"><b>LMCache 的解法：</b>KV 存进 server 独立的 L1（HBM 池）和 L2（磁盘），容量与引擎池解耦，26 万格子的引擎池满了也不影响 server 里的存量。</div>
   </div>
 
-  <div class="card">
-    <div class="chead red"><div class="badge r">2</div><div><div class="fname">进程重启 = 树 + 池双清零</div><div class="fmeta">重启即失忆</div></div></div>
+  <div class="card own-doc">
+    <div class="chead red"><div class="badge r">2</div><div><div class="fname">进程重启 = 树 + 池双清零</div><div class="fmeta">重启即失忆</div></div><span class="own doc">说明</span></div>
     <pre class="src"><span class="cm"># kill 掉 SGLang 进程：KV 在显存里、树在内存里 → 全没了</span>
 <span class="cm"># 重启后同一个 prompt：#cached-token: 0，2795 全量重算</span></pre>
     <div class="exp"><b>LMCache 的解法：</b>server 是独立进程（你验证时重启引擎、不重启 server），L1 里的 KV 原封不动——重启后第一发就命中。你的"重启杀招"验证的就是这条。</div>
   </div>
 
-  <div class="card">
-    <div class="chead red"><div class="badge r">3</div><div><div class="fname">多实例/多机无共享</div><div class="fmeta">实例 A 算过的，实例 B 一无所知</div></div></div>
+  <div class="card own-doc">
+    <div class="chead red"><div class="badge r">3</div><div><div class="fname">多实例/多机无共享</div><div class="fmeta">实例 A 算过的，实例 B 一无所知</div></div><span class="own doc">说明</span></div>
     <pre class="src"><span class="cm"># 部署 2 个 SGLang 实例做负载均衡：每个实例各有一棵私有树</span>
 <span class="cm"># 用户请求被 LB 分到实例 B → B 的树是空的 → 又全量重算</span></pre>
     <div class="exp"><b>LMCache 的解法：</b>多个引擎实例向同一个 server 注册、共享内容寻址的 KV 库（256-token 内容块），任一实例算过的前缀全员受益——这就是 "MP Mode"（Multiple Process）名字的由来。图 2 展开全链路。</div>
   </div>
 
-  <div class="card">
-    <div class="chead gray"><div class="badge k">✔</div><div><div class="fname">图 1 小结（对照调用图编号）</div><div class="fmeta">冷：①→②③→(ZMQ)→⑤⑥→⑦(未命中)→⑧⑨⑩⑪(写池)⑫→⑬⑭×128→⑮(入树)→⑯⑰→SSE</div></div></div>
+  <div class="card own-doc">
+    <div class="chead gray"><div class="badge k">✔</div><div><div class="fname">图 1 小结（对照调用图编号）</div><div class="fmeta">冷：①→②③→(ZMQ)→⑤⑥→⑦(未命中)→⑧⑨⑩⑪(写池)⑫→⑬⑭×128→⑮(入树)→⑯⑰→SSE</div></div><span class="own doc">说明</span></div>
     <pre class="src"><span class="cm"># 热req2：②③→⑥⑦(命中2795)→(跳过prefill)→⑭ decode 循环→⑯⑰</span>
 <span class="cm"># 唯一缓存 = ⑦ match_prefix + ⑪ set_kv_buffer + ⑮ insert 三件套（全在进程内）</span>
 <span class="cm"># 下一张图（图 2·MP 模式）：⑥⑦ 换成 LMCacheUnifiedRadixCache，多出一条 gRPC 跨进程通道</span></pre>

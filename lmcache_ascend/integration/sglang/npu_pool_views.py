@@ -48,10 +48,15 @@ def _per_layer_slot_native(
     页原生）时返回 ``None``。
     """
     layers: list[torch.Tensor] = []
+    # 第 0 维是层，逐层取下标得到这一层的张量（零拷贝视图，共享同一块存储）。
     for layer in range(stacked.shape[0]):
         view = stacked[layer]
+        # 页原生形态 [页数, 页大小, 头数, 头维]：把"页数 x 页大小"两个维度
+        # 折叠成一个 token 槽维度，得到槽原生的 [页数 * 页大小, 头数, 头维]。
+        # reshape 在连续张量上是零拷贝的，字节布局与引擎原生视图完全一致。
         if view.dim() == 4 and page_size > 0 and view.shape[1] == page_size:
             view = view.reshape(-1, *view.shape[2:])
+        # 已经是 3 维槽原生就原样使用；其他形状说明不是本补丁认识的结构。
         elif view.dim() != 3:
             return None
         layers.append(view)
@@ -61,6 +66,8 @@ def _per_layer_slot_native(
 def _is_mla_family(kv_pool: Any) -> bool:
     """池是否属于 MLA 族（``MLATokenToKVPool`` 及其 DSA / NPU 子类）。"""
     # Third Party
+    # 用 isinstance 判断而不是类名匹配：MLATokenToKVPool 的 DSA / NPU 子类
+    # 同样要被认出来，而它们可能出现在不同的 SGLang 模块里。
     from sglang.srt.mem_cache.memory_pool import MLATokenToKVPool
 
     return isinstance(kv_pool, MLATokenToKVPool)
@@ -79,23 +86,29 @@ def stacked_pool_views(kv_pool: Any, page_size: int) -> Optional[tuple]:
     # MLA 池由上游通过 ``kv_buffer`` 识别；这里不介入。
     if getattr(kv_pool, "kv_buffer", None) is not None:
         return None
-    # MLA 族的 NPU 池同样是堆叠张量，但昇腾内核不支持 SGLang 统一路径的 MLA
-    # 格式（NL_X_NB_BS_HS）。不介入，保持上游构造连接器时的原有报错。
+    # MLA 族的 NPU 池同样是堆叠张量，但昇腾内核不支持 SGLang 统一路径判出的 MLA
+    # 格式（NL_X_NB_BS_HS）。不介入，保持上游在构造连接器时的原有报错。
     if _is_mla_family(kv_pool):
         return None
+    # 只处理 k_buffer / v_buffer 都是裸 torch.Tensor 的堆叠式池；上游认识的
+    # 逐层 list[Tensor] 形态会自然走到这里并返回 None，交回上游处理。
     k_buffer = getattr(kv_pool, "k_buffer", None)
     v_buffer = getattr(kv_pool, "v_buffer", None)
     if not (isinstance(k_buffer, torch.Tensor) and isinstance(v_buffer, torch.Tensor)):
         return None
+    # K / V 的维数必须一致，且第 0 维（层数）必须相同，否则不是同一套堆叠结构。
     if k_buffer.dim() < 3 or v_buffer.dim() != k_buffer.dim():
         return None
     num_layers = k_buffer.shape[0]
     if v_buffer.shape[0] != num_layers:
         return None
+    # 分别把 K / V 的堆叠张量切成逐层槽原生视图；任何一侧形状不认识都整体放弃。
     k_layers = _per_layer_slot_native(k_buffer, page_size)
     v_layers = _per_layer_slot_native(v_buffer, page_size)
     if k_layers is None or v_layers is None:
         return None
+    # 返回顺序固定为"全部 K 层在前、全部 V 层在后"，与上游逐层列表的约定一致；
+    # 连接器按注册顺序建立传输描述符，不依赖张量数据本身。
     return (*k_layers, *v_layers)
 
 
@@ -104,15 +117,22 @@ def install_npu_pool_views() -> None:
     # Third Party
     import lmcache.integration.sglang.unified_kv_adapter as unified_kv_adapter
 
+    # 找到上游适配器类，并先用标记属性做幂等检查：本函数可能被多次调用
+    # （例如多个 KV 池实例构造连接器），重复包装会让日志和逻辑叠加。
     adapter_cls = unified_kv_adapter.SGLangUnifiedKVAdapter
     if getattr(adapter_cls._resolve_pool_tensors, _PATCHED_FLAG, False):
         return
+    # 先保存上游原方法：遇到本补丁不认识的池形态时还要原样委托给它。
     upstream_resolve = adapter_cls._resolve_pool_tensors
 
     def _resolve_pool_tensors(self: Any, kv_pool: Any) -> tuple:
+        # 先尝试把堆叠式 NPU 池切成逐层槽原生视图。
         views = stacked_pool_views(kv_pool, self.page_size)
         if views is None:
+            # 不是堆叠形态（或属于不介入的 MLA 族）：完全交回上游逻辑。
             return upstream_resolve(self, kv_pool)
+        # 走到这里说明切分成功，打一条 info 日志记录池类型、原始形状和层数，
+        # 便于在引擎启动日志里确认补丁确实生效。
         logger.info(
             "LMCache-Ascend split the SGLang stacked NPU KV pool into per-layer "
             "slot-native views: %s k%s v%s -> %d layers, page_size=%d",
@@ -124,6 +144,9 @@ def install_npu_pool_views() -> None:
         )
         return views
 
+    # 把包装函数的 __name__ 改回原名，避免日志/反射里出现误导性的名字；
+    # 打上标记属性供幂等检查；最后用包装替换掉类上的原方法。此后所有
+    # SGLangUnifiedKVAdapter 实例（含已存在的）都会走新的 _resolve_pool_tensors。
     _resolve_pool_tensors.__name__ = "_resolve_pool_tensors"
     setattr(_resolve_pool_tensors, _PATCHED_FLAG, True)
     adapter_cls._resolve_pool_tensors = _resolve_pool_tensors
@@ -163,6 +186,9 @@ def install_dsv4_full_page_fold() -> None:
         rows_per_full_block: int,
         full_block_count: int,
     ) -> torch.Tensor:
+        # 只处理"页内被拆成多维"的连续张量：dim > 2 且内存连续时，把首维
+        # （页数）之后的所有维度压平成一维，得到上游期望的 [页数, 每页字节数]。
+        # reshape 是零拷贝视图，每页的字节布局与上游二维情形完全一致。
         if tensor.dim() > 2 and tensor.is_contiguous():
             flattened = tensor.reshape(tensor.shape[0], -1)
             logger.info(
@@ -217,15 +243,22 @@ def install_dsv4_skip_request_scoped() -> None:
         return
 
     def _resolve_dsv4_full_page_tensors(self: Any, kv_pool: Any) -> tuple:
+        # 读取本补丁判定所需的三个输入：压缩/索引侧车池字典、FULL 侧总
+        # token 容量、页大小。任何一个拿不到（结构不符合预期）都直接交回上游。
         pools = getattr(kv_pool, "kv_pools", None)
         full_size = getattr(kv_pool, "full_size", None)
         page_size = getattr(self, "page_size", 0)
         if not isinstance(pools, dict) or not full_size or not page_size:
             return upstream_resolve(self, kv_pool)
+        # full_size 必须能被页大小整除，否则算出的 FULL 页数没有意义。
         if full_size % page_size != 0:
             return upstream_resolve(self, kv_pool)
+        # 与上游公式保持一致：FULL 页数 = 容量 / 页大小，再加 1 个保留页。
         full_block_count = full_size // page_size + 1
 
+        # 逐个侧车池探测其行数（kv_buffer[0].shape[0]），只保留行数恰好等于
+        # full_block_count 的池——这些池按 FULL block-id 空间寻址，上游才能正确
+        # 折叠；行数不符的池（如 C128 独立小地址空间）记入 dropped 待剔除。
         kept: dict = {}
         dropped: list = []
         for ratio, pool in pools.items():
@@ -235,6 +268,7 @@ def install_dsv4_skip_request_scoped() -> None:
             try:
                 rows = pool.kv_buffer[0].shape[0]
             except Exception:  # noqa: BLE001 - shape probe only
+                # 探测形状失败说明不是本补丁认识的结构，保守起见保留原样。
                 kept[ratio] = pool
                 continue
             if rows == full_block_count:
@@ -243,6 +277,9 @@ def install_dsv4_skip_request_scoped() -> None:
                 dropped.append((ratio, rows))
         if not dropped:
             return upstream_resolve(self, kv_pool)
+        # 临时把 kv_pools 替换成过滤后的字典再调用上游，让上游只看到几何对齐
+        # 的池；finally 里无条件还原，保证引擎后续按原字典工作（被剔除的池由
+        # 引擎在请求内按其自身地址空间重建，不进入跨请求的 KV 缓存）。
         kv_pool.kv_pools = kept
         try:
             logger.info(
@@ -297,6 +334,9 @@ def install_dsv4_validate_flatten() -> None:
     def _validate_page_native_tensors(
         self: Any, pool_name: str, tensors: tuple
     ) -> tuple:
+        # 逐张检查：dim > 2 且内存连续的张量压平成 [页数, 每页元素数] 的
+        # 2-D 页原生视图（零拷贝）；已是 2-D 的原样保留。全部处理完再整体
+        # 交给上游做形状/连续性/页数一致性校验。
         if tensors:
             flattened = []
             for tensor in tensors:

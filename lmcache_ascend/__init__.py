@@ -31,9 +31,14 @@ def _is_sglang_runtime():
 
     由本文件底部的插件激活逻辑调用；已加载 ``sglang`` 模块，或命令行参数包含
     ``sglang`` 时返回 ``True``，据此决定是否安装需要导入 SGLang 自身模块的
-    引擎侧补丁。SGLang 的 scheduler 进程在首次 ``import lmcache`` 之前就已完整
-    加载 ``sglang``。
+    引擎侧补丁。SGLang 的 scheduler 进程在首次 ``import lmcache`` 之前就已完整加载
+    ``sglang``。
     """
+    # 判定依据有两条，满足其一即认为是 SGLang 运行时：
+    # 1) sys.modules 里已出现 sglang —— scheduler 进程在 import lmcache 之前
+    #    必然已加载 sglang，这是正常启动路径的判定来源；
+    # 2) 命令行参数里含 "sglang" —— 例如 python -m sglang.launch_server，
+    #    作为模块尚未加载时的兜底判断。
     return "sglang" in sys.modules or any("sglang" in arg for arg in sys.argv)
 
 
@@ -153,6 +158,9 @@ def _patch_sglang_unified_layout_relay():
         install_unified_layout_relay,
     )
 
+    # 这里只是把包装挂到 NpuDeviceSpec.create_cache_context 上（幂等）；真正的
+    # 绑定动作被推迟到 lmcache server 第一次构造缓存上下文时才执行，因为
+    # cache_context 模块在 import lmcache 中途还不能安全导入。
     install_unified_layout_relay()
 
 
@@ -176,9 +184,15 @@ def _patch_sglang_npu_pool_views():
         install_npu_pool_views,
     )
 
+    # 四个补丁各自独立、全部幂等，分别对应 SGLang NPU 池的一处形状差异：
+    # 1) 堆叠 KV 池按层切出槽原生视图（本文件 docstring 描述的主问题）；
     install_npu_pool_views()
+    # 2) DeepSeek-V4 FULL 侧车池：多维连续 buffer 先压平成 2-D 页原生再折叠；
     install_dsv4_full_page_fold()
+    # 3) DeepSeek-V4 注册时只保留与 FULL 页空间对齐的侧车池（剔除 C128 等
+    #    独立地址空间的池，避免按 full_block_count 折叠时报行数不足）；
     install_dsv4_skip_request_scoped()
+    # 4) DeepSeek-V4 页原生校验前把多维连续张量压平成 2-D（否则被 dim != 2 拒绝）。
     install_dsv4_validate_flatten()
 
 

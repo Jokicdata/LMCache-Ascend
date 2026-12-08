@@ -268,7 +268,7 @@ python -c "import lmcache; print(lmcache.__version__)"
 
 | 窗口 | 干什么 | 关键内容 |
 |---|---|---|
-| **T1** | lmcache server 前台跑 | 看 `Stored … in 0.00x seconds` / Retrieval hit |
+| **T1** | lmcache server 前台跑（**仅 MP 模式需要**，跑基线跳过此窗口） | 看 `Stored … in 0.00x seconds` / Retrieval hit |
 | **T2** | SGLang 引擎前台跑 | 看 `split the SGLang stacked NPU KV pool`、`#cached-token` |
 | **T3** | 发请求 / 跑 bench | curl、benchmark |
 | **T4** | 验证 / 排查 | grep 日志、git、健康检查循环 |
@@ -306,9 +306,44 @@ lmcache server \
 ss -lntp | grep 5556      # 有 LISTEN 即可
 ```
 
-### 4.3 第二步：起 Qwen3-8B 推理服务（MP 模式）（T2）
+### 4.3 第二步：起推理服务（四组命令，按实验选一组）（T2）
 
-下面就是 `start_qwen.sh mp` 脚本的完整内容，手动执行（端口 31001，约 80 秒就绪）：
+| 组 | 小节 | 端口 | 要先起 lmcache server（§4.2）吗 | 用途 |
+|---|---|---|---|---|
+| ① Qwen3-8B 基线 | §4.3.1 | 31000 | **不需要** | 对照基线 |
+| ② Qwen3-8B MP 模式 | §4.3.2 | 31001 | **必须先起** | 实验组 |
+| ③ DSV4 基线 | §4.3.3 | 31002 | **不需要** | 对照基线 |
+| ④ DSV4 MP 模式 | §4.3.4 | 31003 | **必须先起** | 实验组 |
+
+> 四组**任选其一**跑：Qwen 两组都占 8 号卡、DSV4 两组都占 8~15 号卡，同一张卡上不能同时跑两组。做基线 vs MP 对比就分先后跑（先基线后 MP，或反之），中间按 §4.4 末尾的杀招清干净。
+
+#### 4.3.1 ① Qwen3-8B 基线（端口 31000，不连 LMCache）
+
+```bash
+cd /mnt/sdb/xby                                  # 90.25 工作目录（新环境换成你的目录）
+export ASCEND_RT_VISIBLE_DEVICES=8               # 用 8 号 NPU 卡
+export HCCL_HOST_SOCKET_PORT_RANGE="61200-61300"
+export HCCL_NPU_SOCKET_PORT_RANGE="61200-61300"
+
+python -m sglang.launch_server \
+  --model-path /mnt/sdb/models/Qwen3-8B \
+  --host 127.0.0.1 --port 31000 --tp-size 1 \
+  --context-length 8192 --mem-fraction-static 0.85 \
+  --attention-backend ascend \
+  --cuda-graph-backend-decode=disabled --skip-server-warmup
+
+# 健康检查（另开 T4 窗口，循环到 200 为止）
+for i in $(seq 1 200); do
+  curl -s http://127.0.0.1:31000/health && echo " OK ($i)" && break
+  sleep 5
+done
+```
+
+和 MP 版的唯一区别：**没有** `--enable-lmcache` / `--lmcache-config-file` 两行，端口用 31000。
+
+#### 4.3.2 ② Qwen3-8B MP 模式（端口 31001，连 LMCache）
+
+下面就是 `start_qwen.sh mp` 脚本的完整内容，手动执行（约 80 秒就绪）：
 
 ```bash
 cd /mnt/sdb/xby                                  # 90.25 工作目录（新环境换成你的目录）
@@ -327,8 +362,6 @@ python -m sglang.launch_server \
 ```
 
 两个关键参数：`--enable-lmcache` 让 SGLang 接上 LMCache；`--lmcache-config-file` 指向 4.2 写的 yaml（两边端口对上暗号）。其余是常规推理参数（模型路径、端口、上下文长度、显存占比、昇腾注意力后端）。
-
-> 对照基线版（第 5 章要用）：删掉最后两行 `--enable-lmcache` / `--lmcache-config-file`，端口改 `31000`，其余不变。
 
 健康检查（T4，循环到 200 为止）：
 
@@ -353,7 +386,42 @@ done
 
 > 起引擎别用 `&` 丢后台——你要实时看日志。一定要后台，就在上面那段完整命令的**最后一行末尾**接上 `> /tmp/qwen.log 2>&1 &`（即 `... --lmcache-config-file /mnt/sdb/xby/scripts/lmcache_mp.yaml > /tmp/qwen.log 2>&1 &`），然后 `tail -f /tmp/qwen.log` 看日志。
 
-DSV4 版本（T2，二选一，别同时跑）。下面就是 `start_dsv4.sh mp` 的完整内容（端口 31003，约 7 分钟就绪）：
+#### 4.3.3 ③ DSV4 基线（端口 31002，不连 LMCache）
+
+和 MP 版环境完全一样（自定义算子、TP8、那 5 个 `SGLANG_*` 开关都是模型本身需要的），只是去掉 LMCache 两行：
+
+```bash
+cd /mnt/sdb/xby                                                # 90.25 工作目录（新环境换成你的目录）
+
+# DSV4 专属：挂载两个自定义算子包（缺一个首请求就报"找不到算子"）
+V1=/usr/local/Ascend/cann-9.1.0/opp/vendors/custom_transformer   # DSA 稀疏注意力算子
+V2=/usr/local/Ascend/cann-9.1.0/opp/vendors/customize            # HcPre/HcPost 等算子
+export ASCEND_CUSTOM_OPP_PATH="$V1:$V2"
+export LD_LIBRARY_PATH="$V1/op_api/lib:$V2/op_api/lib:$V1/op_impl/ai_core/tbe/op_tiling/lib/linux/aarch64:$V2/op_impl/ai_core/tbe/op_tiling/lib/linux/aarch64:$LD_LIBRARY_PATH"
+
+export ASCEND_RT_VISIBLE_DEVICES=8,9,10,11,12,13,14,15     # TP8 用满 8 张卡
+export HCCL_HOST_SOCKET_PORT_RANGE="61400-61500"
+export HCCL_NPU_SOCKET_PORT_RANGE="61400-61500"
+export SGLANG_OPT_USE_TILELANG_MHC_PRE=false
+export SGLANG_OPT_USE_TILELANG_MHC_POST=false
+export SGLANG_MAMBA_CONV_DTYPE=float32
+export SGLANG_OPT_USE_FUSED_HASH_TOPK=false
+export SGLANG_OPT_FUSE_WQA_WKV=false    # 关 wqkv 融合：融合后 W8A8 scale 加载有坑，会输出乱码
+
+python -m sglang.launch_server \
+  --model-path /mnt/sdb/models/DeepSeek-V4-Flash-0731-w8a8 \
+  --host 127.0.0.1 --port 31002 --tp-size 8 \
+  --context-length 8192 --chunked-prefill-size 4096 \
+  --mem-fraction-static 0.85 --attention-backend ascend \
+  --page-size 256 --max-running-requests 4 --max-total-tokens 32768 \
+  --cuda-graph-backend-decode=disabled --skip-server-warmup
+
+for i in $(seq 1 200); do curl -s http://127.0.0.1:31002/health && break; sleep 10; done
+```
+
+#### 4.3.4 ④ DSV4 MP 模式（端口 31003，连 LMCache）
+
+下面就是 `start_dsv4.sh mp` 的完整内容（约 7 分钟就绪）：
 
 ```bash
 cd /mnt/sdb/xby                                                # 90.25 工作目录（新环境换成你的目录）
