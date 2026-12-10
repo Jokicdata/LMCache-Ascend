@@ -1,0 +1,624 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1960" height="14302" viewBox="0 0 1960 14302" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif"><rect width="1960" height="14302" fill="#F6F7F9"/><rect x="0" y="0" width="1960" height="150" fill="#0F172A"/>
+<text x="70" y="62" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="34" font-weight="bold" fill="#FFFFFF">图5｜MP 模式全链路·逐函数精讲版（★标注本次适配 SGLang 修改）</text>
+<text x="70" y="98" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="17" fill="#CBD5E1">红色虚线框 + ★本次适配修改★ 徽章 = 本仓库 lmcache_ascend 这次做的适配代码；绿色卡 = SGLang 上游原有代码（无需修改）。按 01→23 顺序阅读。</text>
+<rect x="70" y="116" width="15" height="15" rx="3" fill="#DC2626"/>
+<text x="91" y="129" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" fill="#E2E8F0">★本次适配修改★（红虚线框）</text>
+<rect x="300.4" y="116" width="15" height="15" rx="3" fill="#059669"/>
+<text x="321.4" y="129" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" fill="#E2E8F0">MP 模式链路（Scheduler 进程）</text>
+<rect x="559.4999999999999" y="116" width="15" height="15" rx="3" fill="#2563EB"/>
+<text x="580.4999999999999" y="129" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" fill="#E2E8F0">主进程</text>
+<rect x="648.4999999999999" y="116" width="15" height="15" rx="3" fill="#059669"/>
+<text x="669.4999999999999" y="129" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" fill="#E2E8F0">Scheduler</text>
+<rect x="764.8" y="116" width="15" height="15" rx="3" fill="#7C3AED"/>
+<text x="785.8" y="129" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" fill="#E2E8F0">NPU 前向</text>
+<rect x="870.5999999999999" y="116" width="15" height="15" rx="3" fill="#D97706"/>
+<text x="891.5999999999999" y="129" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" fill="#E2E8F0">Detokenizer</text>
+<g transform="translate(0,180)"><rect x="70" y="0" width="1820" height="62" rx="12" fill="#0F172A"/><text x="96" y="40" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="23" font-weight="bold" fill="#FFFFFF">阶段 A｜先看全貌：MP 模式与单 SGLang 差在哪？</text><text x="1864" y="39" text-anchor="end" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15" fill="#94A3B8">本阶段没有代码，先建立地图</text></g>
+<g transform="translate(0,264)"><rect x="70" y="0" width="1820" height="178" rx="14" fill="#FEF2F2" stroke="#DC2626" stroke-width="1.5"/>
+<text x="94" y="30" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="19" font-weight="bold" fill="#DC2626">MP 模式 = 单 SGLang 链路 + 一个"外挂"</text>
+<text x="98" y="60" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="16" fill="#1F2937" xml:space="preserve">MP 模式（启动时加 --enable-lmcache）的运行链路，95% 和图4一模一样：命令行启动、HTTP 入口四层转发、SSE 流式返回、模型前向、Detokenizer 翻译——全部相同，本图不再重复。</text>
+<text x="98" y="84" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="16" fill="#1F2937" xml:space="preserve">唯一的大区别在 Scheduler 进程内部：前缀缓存树 self.tree_cache 换了一个实现类。单 SGLang 用 RadixCache（只在 NPU 显存里找前缀）；MP 模式换成 LMCacheUnifiedRadixCache（上游 SGLang 代码，本图绿色卡），它外挂了一个</text>
+<text x="98" y="108" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="16" fill="#1F2937" xml:space="preserve">独立的 lmcache server 进程，管理 CPU 内存 / 磁盘 / 远端三级存储。</text>
+<text x="98" y="132" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="16" fill="#1F2937" xml:space="preserve">效果：如果一段 prompt 的开头以前算过，KV cache 可以直接从存储搬回 NPU，跳过重复计算——热路径省时间的全部来源就是这一点。</text></g>
+<g transform="translate(0,442)"><line x1="130" y1="0" x2="130" y2="44" stroke="#64748B" stroke-width="3"/><path d="M 122 42 L 138 42 L 130 55 Z" fill="#64748B"/><text x="152" y="34" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14.5" fill="#475569" font-style="italic">调用</text></g>
+<g transform="translate(0,498)"><rect x="70" y="0" width="1820" height="178" rx="14" fill="#FEF2F2" stroke="#DC2626" stroke-width="1.5"/>
+<text x="94" y="30" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="19" font-weight="bold" fill="#DC2626">但是：上游代码直接跑在昇腾上会报错 → 本次适配修改</text>
+<text x="98" y="60" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="16" fill="#1F2937" xml:space="preserve">上游 LMCache 的统一 MP 路径是按 CUDA 内存布局写的，搬到昇腾 NPU + SGLang 上会在 4 个地方失败：① 日志模块在新旧版本路径不同（导入就报错）；② 描述符结构体比昇腾内核少 32 字节字段；③ SGLang 的 NPU KV 池是"堆叠张量"，</text>
+<text x="98" y="84" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="16" fill="#1F2937" xml:space="preserve">上游只认识逐层列表；④ SGLang 注册的扁平张量布局不被昇腾传输内核接受。</text>
+<text x="98" y="108" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="16" fill="#1F2937" xml:space="preserve">这 4 类问题就是本仓库 lmcache_ascend 这次做的适配修改，在图里全部用红色虚线框 + "★本次适配修改★" 徽章标出（阶段 B，共 8 张卡）。</text>
+<text x="98" y="132" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="16" fill="#1F2937" xml:space="preserve">阅读方法：绿色卡 = SGLang 上游原有代码（MP 链路主体，不用改）；红虚线卡 = 本次新增的适配代码；卡片之间的箭头写明"谁调用谁"或"补丁装在哪里"。</text></g>
+<g transform="translate(0,676)"><line x1="130" y1="0" x2="130" y2="44" stroke="#64748B" stroke-width="3"/><path d="M 122 42 L 138 42 L 130 55 Z" fill="#64748B"/><text x="152" y="34" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14.5" fill="#475569" font-style="italic">调用</text></g>
+<g transform="translate(0,748)"><rect x="70" y="0" width="1820" height="62" rx="12" fill="#0F172A"/><text x="96" y="40" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="23" font-weight="bold" fill="#FFFFFF">阶段 B｜★本次适配修改★ 全部 8 个代码点（lmcache_ascend 仓库）</text><text x="1864" y="39" text-anchor="end" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15" fill="#94A3B8">进程：谁 import lmcache 谁激活（scheduler 进程 + lmcache server 进程）</text></g>
+<g transform="translate(0,832)"><rect x="70" y="0" width="1820" height="329" rx="14" fill="#FFFFFF" stroke="#DC2626" stroke-width="3" stroke-dasharray="10 5"/>
+<path d="M 70 14 A 14 14 0 0 1 84 0 H 1876 A 14 14 0 0 1 1890 14 V 46 H 70 Z" fill="#111827"/>
+<text x="92" y="30" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="20" font-weight="bold" fill="#FFFFFF">03｜import_init_logger（跨版本日志兼容） ★本次适配修改★</text>
+<text x="1870" y="29" text-anchor="end" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" fill="#E5E7EB">进程：所有进程（最先执行）  lmcache_ascend/_compat.py L14</text>
+<text x="96" y="75" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#6B7280">源码（真实代码节选，★ = 关键行，# ... = 省略无关分支）</text>
+<rect x="88" y="78" width="1784" height="134" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+<text x="96" y="96" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">def import_init_logger() -&gt; Any:</text>
+<text x="96" y="117" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    try:</text>
+<text x="96" y="138" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        from lmcache.v1.common.logging import init_logger   # dev 新路径</text>
+<text x="96" y="159" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    except ImportError:</text>
+<text x="96" y="180" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        from lmcache.logging import init_logger             # v0.5.6 旧路径</text>
+<text x="96" y="201" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    return init_logger</text>
+<text x="96" y="235" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#111827" font-weight="bold">语法讲解（面向小白）</text>
+<text x="96" y="257" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ 为什么需要它：LMCache dev 版把 lmcache.logging 搬到了 lmcache.v1.common.logging，旧版还在原位置。本插件要同时兼容两个版本，所以"先按新路径导入，失败了（ImportError）再退回旧路径"。</text>
+<text x="96" y="280" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ 关键时序：本插件是在 import lmcache 执行到一半时被加载的（lmcache/__init__.py 还没跑完），所以这个兼容函数必须在这种"半初始化"状态下也能正常导入——不能依赖任何还没就绪的模块。</text>
+<text x="96" y="303" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ 用法：每个适配模块开头都写 logger = import_init_logger()(__name__)——先调用它拿到 init_logger 函数，立刻用 (__name__) 再调用一次，得到以本模块名命名的日志器。</text></g>
+<g transform="translate(0,1161)"><line x1="130" y1="0" x2="130" y2="44" stroke="#64748B" stroke-width="3"/><path d="M 122 42 L 138 42 L 130 55 Z" fill="#64748B"/><text x="152" y="34" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14.5" fill="#475569" font-style="italic">被激活块（下一张卡）第一个 import</text></g>
+<g transform="translate(0,1217)"><rect x="70" y="0" width="1820" height="562" rx="14" fill="#FFFFFF" stroke="#DC2626" stroke-width="3" stroke-dasharray="10 5"/>
+<path d="M 70 14 A 14 14 0 0 1 84 0 H 1876 A 14 14 0 0 1 1890 14 V 46 H 70 Z" fill="#111827"/>
+<text x="92" y="30" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="20" font-weight="bold" fill="#FFFFFF">04｜插件激活块（总开关：决定装哪些补丁） ★本次适配修改★</text>
+<text x="1870" y="29" text-anchor="end" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" fill="#E5E7EB">进程：scheduler + lmcache server  lmcache_ascend/__init__.py L196</text>
+<text x="96" y="75" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#6B7280">源码（真实代码节选，★ = 关键行，# ... = 省略无关分支）</text>
+<rect x="88" y="78" width="1784" height="344" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+<text x="96" y="96" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">if not LMCACHE_ASCEND_PATCHED:            # 整个插件只激活一次（幂等总开关）</text>
+<text x="96" y="117" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    _seed_partial_lmcache_device_ops()    # 第 0 步：先让 lmcache.device_ops 可用</text>
+<text x="96" y="138" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    try:</text>
+<text x="96" y="159" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#B91C1C" xml:space="preserve">        _patch_shape_desc_factory()       # ★ 第 1 步：描述符工厂补丁（无条件装）★</text>
+<text x="96" y="180" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    except Exception as exc:</text>
+<text x="96" y="201" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        init_logger(__name__).warning(...)   # 单个补丁失败只警告，不中断启动</text>
+<text x="96" y="222" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#B91C1C" xml:space="preserve">    if _is_sglang_runtime():              # ★ 只在 SGLang 进程里装（要 import SGLang）★</text>
+<text x="96" y="243" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        try:</text>
+<text x="96" y="264" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">            _patch_sglang_npu_pool_views()   # 第 2 步：堆叠池视图补丁</text>
+<text x="96" y="285" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        except Exception as exc:</text>
+<text x="96" y="306" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">            init_logger(__name__).warning(...)</text>
+<text x="96" y="327" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    try:</text>
+<text x="96" y="348" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#B91C1C" xml:space="preserve">        _patch_sglang_unified_layout_relay()  # ★ 第 3 步：布局桥接（server 进程用）★</text>
+<text x="96" y="369" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    except Exception as exc:</text>
+<text x="96" y="390" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        init_logger(__name__).warning(...)</text>
+<text x="96" y="411" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    LMCACHE_ASCEND_PATCHED = True         # 打上"已激活"标记</text>
+<text x="96" y="445" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#111827" font-weight="bold">语法讲解（面向小白）</text>
+<text x="96" y="467" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ if not 布尔变量：LMCACHE_ASCEND_PATCHED 是模块级变量，初始 False；激活完改成 True。Python 一个模块只会被 import 一次，再加上这个标记，保证补丁绝不重复安装。</text>
+<text x="96" y="490" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ try / except Exception as exc：except 捕获异常并把异常对象命名为 exc。每个补丁单独守卫——某个补丁装不上只打 warning，绝不让整个引擎启动失败（宁可让原来的错误暴露出来）。</text>
+<text x="96" y="513" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ _is_sglang_runtime()：检查 sys.modules 里有没有 sglang，或命令行参数里含 sglang。第 2 步的补丁需要 import SGLang 自己的模块，所以只能在 SGLang 进程（scheduler）里装；第 3 步作用于 lmcache server 进程，无条件安装。</text>
+<text x="96" y="536" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ 三个 _patch_* 正好对应本阶段后面的三组红虚线卡：描述符工厂（05）、堆叠池视图（06/07）、布局桥接（08/09）。</text></g>
+<g transform="translate(0,1779)"><line x1="130" y1="0" x2="130" y2="44" stroke="#64748B" stroke-width="3"/><path d="M 122 42 L 138 42 L 130 55 Z" fill="#64748B"/><text x="152" y="34" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14.5" fill="#475569" font-style="italic">第 1 步调用 _patch_shape_desc_factory()</text></g>
+<g transform="translate(0,1835)"><rect x="70" y="0" width="1820" height="585" rx="14" fill="#FFFFFF" stroke="#DC2626" stroke-width="3" stroke-dasharray="10 5"/>
+<path d="M 70 14 A 14 14 0 0 1 84 0 H 1876 A 14 14 0 0 1 1890 14 V 46 H 70 Z" fill="#111827"/>
+<text x="92" y="30" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="20" font-weight="bold" fill="#FFFFFF">05｜install_plugin_shape_desc_factory（描述符重绑） ★本次适配修改★</text>
+<text x="1870" y="29" text-anchor="end" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" fill="#E5E7EB">进程：所有 MP 进程  lmcache_ascend/integration/shape_desc_factory.py L40</text>
+<text x="96" y="75" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#6B7280">源码（真实代码节选，★ = 关键行，# ... = 省略无关分支）</text>
+<rect x="88" y="78" width="1784" height="344" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+<text x="96" y="96" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">_FACTORY_MODULES = ("lmcache.v1.common.utils", "lmcache.v1.gpu_connector.utils")</text>
+<text x="96" y="117" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve"></text>
+<text x="96" y="138" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">def install_plugin_shape_desc_factory() -&gt; None:</text>
+<text x="96" y="159" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    import lmcache_ascend.c_ops as c_ops</text>
+<text x="96" y="180" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    plugin_cls = c_ops.PageBufferShapeDesc      # 插件自己的描述符类（多 32 字节字段）</text>
+<text x="96" y="201" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    for module_name in _FACTORY_MODULES:        # 新旧版本各试一次</text>
+<text x="96" y="222" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        try:</text>
+<text x="96" y="243" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">            module = importlib.import_module(module_name)   # 按字符串导入模块</text>
+<text x="96" y="264" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        except ImportError:</text>
+<text x="96" y="285" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">            continue                            # 这个版本没有该模块 → 跳过</text>
+<text x="96" y="306" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        if not hasattr(module, "make_page_buffer_shape_desc"):</text>
+<text x="96" y="327" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">            continue                            # 没有工厂函数 → 跳过</text>
+<text x="96" y="348" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        if getattr(module, _PATCHED_FLAG, False):</text>
+<text x="96" y="369" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">            continue                            # 已装过 → 跳过（幂等）</text>
+<text x="96" y="390" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#B91C1C" xml:space="preserve">        module.PageBufferShapeDesc = plugin_cls # ★ 把模块级名字重绑到插件类 ★</text>
+<text x="96" y="411" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        setattr(module, _PATCHED_FLAG, True)    # 打标记，防止重复安装</text>
+<text x="96" y="445" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#111827" font-weight="bold">语法讲解（面向小白）</text>
+<text x="96" y="467" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ 背景问题：昇腾内核的 PageBufferShapeDesc 比上游同名类多一个 32 字节字段（plane_engine_base_offset_bytes[4]）。上游传来的描述符没有这 32 字节，内核读到未初始化的内存，报 "plane N engine base offset ... 随机值" 错误</text>
+<text x="96" y="490" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">。</text>
+<text x="96" y="513" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ importlib.import_module(字符串)：用字符串形式的模块名导入模块，效果等同 import 语句，但模块名可以是变量——所以能用 for 循环挨个试新旧两个路径。</text>
+<text x="96" y="536" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ module.PageBufferShapeDesc = plugin_cls：在 Python 里类也是对象，可以像普通值一样赋值。把工厂所在模块里的这个名字换成插件的类，工厂函数下次构造描述符时就会用插件类——内核就能收到完整的结构体。</text>
+<text x="96" y="559" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ getattr(module, _PATCHED_FLAG, False)：读取标记属性，不存在就返回 False——"装过没有"的幂等检查，和上一张卡的总开关是同一个思想。</text></g>
+<g transform="translate(0,2420)"><line x1="130" y1="0" x2="130" y2="44" stroke="#64748B" stroke-width="3"/><path d="M 122 42 L 138 42 L 130 55 Z" fill="#64748B"/><text x="152" y="34" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14.5" fill="#475569" font-style="italic">第 2 步（仅 SGLang 进程）：先看形状变换（卡06）</text></g>
+<g transform="translate(0,2476)"><rect x="70" y="0" width="1820" height="841" rx="14" fill="#FFFFFF" stroke="#DC2626" stroke-width="3" stroke-dasharray="10 5"/>
+<path d="M 70 14 A 14 14 0 0 1 84 0 H 1876 A 14 14 0 0 1 1890 14 V 46 H 70 Z" fill="#111827"/>
+<text x="92" y="30" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="20" font-weight="bold" fill="#FFFFFF">06｜stacked_pool_views（堆叠池 → 逐层视图） ★本次适配修改★</text>
+<text x="1870" y="29" text-anchor="end" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" fill="#E5E7EB">进程：Scheduler（SGLang 引擎）  lmcache_ascend/integration/sglang/npu_pool_views.py L43/L89</text>
+<text x="96" y="75" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#6B7280">源码（真实代码节选，★ = 关键行，# ... = 省略无关分支）</text>
+<rect x="88" y="78" width="1784" height="554" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+<text x="96" y="96" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">def _per_layer_slot_native(stacked, page_size):</text>
+<text x="96" y="117" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    layers = []</text>
+<text x="96" y="138" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    for layer in range(stacked.shape[0]):     # 第 0 维是层，逐层取</text>
+<text x="96" y="159" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        view = stacked[layer]                 # 零拷贝视图，共享同一块存储</text>
+<text x="96" y="180" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        if view.dim() == 4 and view.shape[1] == page_size:</text>
+<text x="96" y="201" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#6B7280" xml:space="preserve">            # 页原生 [页数, 页大小, 头数, 头维] → 折叠成槽原生 3 维</text>
+<text x="96" y="222" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">            view = view.reshape(-1, *view.shape[2:])   # [页数*页大小, 头数, 头维]</text>
+<text x="96" y="243" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        elif view.dim() != 3:</text>
+<text x="96" y="264" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">            return None                       # 形状不认识 → 整体放弃</text>
+<text x="96" y="285" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        layers.append(view)</text>
+<text x="96" y="306" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    return layers</text>
+<text x="96" y="327" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve"></text>
+<text x="96" y="348" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">def stacked_pool_views(kv_pool, page_size):</text>
+<text x="96" y="369" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    if getattr(kv_pool, "kv_buffer", None) is not None:</text>
+<text x="96" y="390" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        return None                           # MLA 的 kv_buffer 不介入</text>
+<text x="96" y="411" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    if _is_mla_family(kv_pool):</text>
+<text x="96" y="432" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        return None                           # MLA 族：内核不支持其格式，保持原报错</text>
+<text x="96" y="453" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    k_buffer = getattr(kv_pool, "k_buffer", None)</text>
+<text x="96" y="474" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    v_buffer = getattr(kv_pool, "v_buffer", None)</text>
+<text x="96" y="495" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    if not (isinstance(k_buffer, torch.Tensor) and isinstance(v_buffer, torch.Tensor)):</text>
+<text x="96" y="516" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        return None                           # 上游认识的逐层 list 形态 → 交回上游</text>
+<text x="96" y="537" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    k_layers = _per_layer_slot_native(k_buffer, page_size)</text>
+<text x="96" y="558" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    v_layers = _per_layer_slot_native(v_buffer, page_size)</text>
+<text x="96" y="579" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    if k_layers is None or v_layers is None:</text>
+<text x="96" y="600" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        return None</text>
+<text x="96" y="621" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#B91C1C" xml:space="preserve">    return (*k_layers, *v_layers)             # ★ 全部 K 层在前、V 层在后 ★</text>
+<text x="96" y="655" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#111827" font-weight="bold">语法讲解（面向小白）</text>
+<text x="96" y="677" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ 背景问题：SGLang 的 NPU 池把所有层的 K 放进一张堆叠张量，形状 [层数, 页数, 页大小, 头数, 头维]；上游代码以为 k_buffer 是"每层一个张量"的列表，写 if not k_buffer 对多元素张量求布尔值，直接抛 RuntimeError: Boolean val</text>
+<text x="96" y="700" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">ue of Tensor ... is ambiguous。</text>
+<text x="96" y="723" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ stacked[layer]：在张量第 0 维上取下标 = 取出这一层。这是零拷贝视图（不复制数据，只是换一种"看内存"的方式）。</text>
+<text x="96" y="746" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ view.reshape(-1, *view.shape[2:])：reshape 只改形状不改数据；-1 表示"这一维的大小让 PyTorch 自动算"；*view.shape[2:] 是解包，把原形状第 2 维以后的维数逐个填进来。于是 [页数, 页大小, 头数, 头维] 变成 [页数×页大小, </text>
+<text x="96" y="769" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">头数, 头维]。</text>
+<text x="96" y="792" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ (*k_layers, *v_layers)：星号解包两个列表，拼成一个新元组，顺序固定为先全部 K 层、后全部 V 层——与上游逐层列表的约定一致。</text>
+<text x="96" y="815" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ isinstance(x, torch.Tensor)：判断 x 是不是 torch.Tensor 类的实例。两个 if not 对应"不认识的形态"：MLA 池和逐层列表都不管，原样交回上游（补丁不越权）。</text></g>
+<g transform="translate(0,3317)"><line x1="130" y1="0" x2="130" y2="44" stroke="#64748B" stroke-width="3"/><path d="M 122 42 L 138 42 L 130 55 Z" fill="#64748B"/><text x="152" y="34" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14.5" fill="#475569" font-style="italic">被下一张卡的包装函数调用</text></g>
+<g transform="translate(0,3373)"><rect x="70" y="0" width="1820" height="606" rx="14" fill="#FFFFFF" stroke="#DC2626" stroke-width="3" stroke-dasharray="10 5"/>
+<path d="M 70 14 A 14 14 0 0 1 84 0 H 1876 A 14 14 0 0 1 1890 14 V 46 H 70 Z" fill="#111827"/>
+<text x="92" y="30" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="20" font-weight="bold" fill="#FFFFFF">07｜install_npu_pool_views（把形状变换装进上游） ★本次适配修改★</text>
+<text x="1870" y="29" text-anchor="end" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" fill="#E5E7EB">进程：Scheduler（SGLang 引擎）  lmcache_ascend/integration/sglang/npu_pool_views.py L132</text>
+<text x="96" y="75" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#6B7280">源码（真实代码节选，★ = 关键行，# ... = 省略无关分支）</text>
+<rect x="88" y="78" width="1784" height="365" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+<text x="96" y="96" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">def install_npu_pool_views() -&gt; None:</text>
+<text x="96" y="117" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    import lmcache.integration.sglang.unified_kv_adapter as unified_kv_adapter</text>
+<text x="96" y="138" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    adapter_cls = unified_kv_adapter.SGLangUnifiedKVAdapter   # 上游适配器类</text>
+<text x="96" y="159" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    if getattr(adapter_cls._resolve_pool_tensors, _PATCHED_FLAG, False):</text>
+<text x="96" y="180" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        return                                  # 已装过 → 直接返回（幂等）</text>
+<text x="96" y="201" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#B91C1C" xml:space="preserve">    upstream_resolve = adapter_cls._resolve_pool_tensors   # ★ 先保存上游原方法 ★</text>
+<text x="96" y="222" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve"></text>
+<text x="96" y="243" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    def _resolve_pool_tensors(self, kv_pool):</text>
+<text x="96" y="264" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        views = stacked_pool_views(kv_pool, self.page_size)  # 试切堆叠池（上一张卡）</text>
+<text x="96" y="285" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        if views is None:</text>
+<text x="96" y="306" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">            return upstream_resolve(self, kv_pool)  # 不认识的形态 → 原样交回上游</text>
+<text x="96" y="327" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        logger.info("LMCache-Ascend split the SGLang stacked NPU KV pool ...")</text>
+<text x="96" y="348" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        return views</text>
+<text x="96" y="369" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve"></text>
+<text x="96" y="390" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    _resolve_pool_tensors.__name__ = "_resolve_pool_tensors"  # 名字改回原名</text>
+<text x="96" y="411" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    setattr(_resolve_pool_tensors, _PATCHED_FLAG, True)       # 打幂等标记</text>
+<text x="96" y="432" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#B91C1C" xml:space="preserve">    adapter_cls._resolve_pool_tensors = _resolve_pool_tensors  # ★ 替换类方法 ★</text>
+<text x="96" y="466" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#111827" font-weight="bold">语法讲解（面向小白）</text>
+<text x="96" y="488" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ 这叫 monkey patch（猴子补丁）：运行时把类上的方法整个换成自己的包装函数。此后所有实例（包括已经创建的）调用 _resolve_pool_tensors 都会走新版本。</text>
+<text x="96" y="511" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ 包装逻辑是"认识的我处理，不认识的还给上游"：先调 stacked_pool_views（上一张卡的形状变换），切不出来就 upstream_resolve(self, kv_pool) 原样委托，保证补丁绝不破坏其他场景。</text>
+<text x="96" y="534" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ __name__ 改回原名：让日志和报错里看起来和原方法一样，避免误导。</text>
+<text x="96" y="557" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ 同文件还有 3 个 DeepSeek-V4 专用补丁，套路完全一样：install_dsv4_full_page_fold（多维连续页压平成 2 维）、install_dsv4_skip_request_scoped（只保留与 FULL 页空间对齐的侧车池）、install_dsv4_validate_flatten（校验</text>
+<text x="96" y="580" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">前压平）。</text></g>
+<g transform="translate(0,3979)"><line x1="130" y1="0" x2="130" y2="44" stroke="#64748B" stroke-width="3"/><path d="M 122 42 L 138 42 L 130 55 Z" fill="#64748B"/><text x="152" y="34" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14.5" fill="#475569" font-style="italic">第 3 步（server 进程侧）：布局桥接（卡08）</text></g>
+<g transform="translate(0,4035)"><rect x="70" y="0" width="1820" height="795" rx="14" fill="#FFFFFF" stroke="#DC2626" stroke-width="3" stroke-dasharray="10 5"/>
+<path d="M 70 14 A 14 14 0 0 1 84 0 H 1876 A 14 14 0 0 1 1890 14 V 46 H 70 Z" fill="#111827"/>
+<text x="92" y="30" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="20" font-weight="bold" fill="#FFFFFF">08｜relay_sglang_registration（server 侧布局重排） ★本次适配修改★</text>
+<text x="1870" y="29" text-anchor="end" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" fill="#E5E7EB">进程：lmcache server  lmcache_ascend/integration/sglang/unified_layout_relay.py L135</text>
+<text x="96" y="75" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#6B7280">源码（真实代码节选，★ = 关键行，# ... = 省略无关分支）</text>
+<rect x="88" y="78" width="1784" height="554" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+<text x="96" y="96" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">def relay_sglang_registration(discovered, formats, engine_group_infos):</text>
+<text x="96" y="117" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    if not isinstance(discovered, list) or not engine_group_infos:</text>
+<text x="96" y="138" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        return None                    # 结构不符 → 放弃桥接，上游结果原样保留</text>
+<text x="96" y="159" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    if any(fmt is not _FLAT_FORMAT for fmt in formats):</text>
+<text x="96" y="180" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        return None                    # 只接管"全部被判成扁平格式"的 SGLang 场景</text>
+<text x="96" y="201" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#6B7280" xml:space="preserve">    # ---------- 建立"注册项下标 -&gt; 所属分组"映射 ----------</text>
+<text x="96" y="222" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    owner_of: dict[int, int] = {}</text>
+<text x="96" y="243" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    for ordinal, info in enumerate(engine_group_infos):</text>
+<text x="96" y="264" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        for flat_idx in info.layer_indices:</text>
+<text x="96" y="285" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">            if not 0 &lt;= flat_idx &lt; num_registered or flat_idx in owner_of:</text>
+<text x="96" y="306" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">                return None            # 越界或被两组重复声明 → 放弃</text>
+<text x="96" y="327" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">            owner_of[flat_idx] = ordinal</text>
+<text x="96" y="348" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#6B7280" xml:space="preserve">    # ---------- 逐组重排成内核接受的逐层结构 ----------</text>
+<text x="96" y="369" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    for info in engine_group_infos:</text>
+<text x="96" y="390" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        tensors = [discovered[flat_idx] for flat_idx in info.layer_indices]</text>
+<text x="96" y="411" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        if _is_kv_component(tensors, info.tokens_per_block):</text>
+<text x="96" y="432" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#B91C1C" xml:space="preserve">            half = len(indices) // 2   # ★ 组内前半是 K、后半是 V → 配成 (K_i, V_i) ★</text>
+<text x="96" y="453" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">            for key_idx, value_idx in zip(indices[:half], indices[half:]):</text>
+<text x="96" y="474" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">                layers.append((discovered[key_idx], discovered[value_idx]))</text>
+<text x="96" y="495" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">            layer_formats.extend([_KV_TUPLE_FORMAT] * half)    # 格式 16</text>
+<text x="96" y="516" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        else:</text>
+<text x="96" y="537" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">            for tensor in tensors:    # 其余分量 → 不透明字节平面，格式 17</text>
+<text x="96" y="558" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">                layers.append((opaque_plane(tensor, info.tokens_per_block),))</text>
+<text x="96" y="579" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        relayed_infos.append(</text>
+<text x="96" y="600" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">            msgspec.structs.replace(info, layer_indices=tuple(new_indices)))</text>
+<text x="96" y="621" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    return layers, layer_formats, relayed_infos</text>
+<text x="96" y="655" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#111827" font-weight="bold">语法讲解（面向小白）</text>
+<text x="96" y="677" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ 背景问题：SGLang 统一 MP 路径把每层 KV 摊平成"一层一个 4 维张量"注册；昇腾块传输内核只接受格式 2/13/16/17，这种扁平结构每次 store / retrieve 都会在 prepare_group 被拒绝。</text>
+<text x="96" y="700" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ 解决思路：K/V 分量配成逐层 (K_i, V_i) 元组（格式 16）；其余张量（MLA 潜变量、索引器等）当作不透明字节平面（格式 17）。只改 Python 嵌套和张量视图，不拷贝数据。</text>
+<text x="96" y="723" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ dict[int, int]：类型标注，键是注册项下标、值是所属分组序号——用字典建立一一映射；enumerate(序列) 同时给出序号和元素。</text>
+<text x="96" y="746" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ zip(a, b)：像拉链一样把两个序列配对，每次各取一个。这里让前半个列表和后半个列表配对，得到 (K_0,V_0)、(K_1,V_1)…</text>
+<text x="96" y="769" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ msgspec.structs.replace(info, layer_indices=...)：EngineGroupInfo 是不可变结构体，不能原地改；replace 复制一份并替换指定字段（和第 07 篇 MatchResult._replace 同一个思想）。</text></g>
+<g transform="translate(0,4830)"><line x1="130" y1="0" x2="130" y2="44" stroke="#64748B" stroke-width="3"/><path d="M 122 42 L 138 42 L 130 55 Z" fill="#64748B"/><text x="152" y="34" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14.5" fill="#475569" font-style="italic">被下一张卡包装进 server 探测器</text></g>
+<g transform="translate(0,4886)"><rect x="70" y="0" width="1820" height="1026" rx="14" fill="#FFFFFF" stroke="#DC2626" stroke-width="3" stroke-dasharray="10 5"/>
+<path d="M 70 14 A 14 14 0 0 1 84 0 H 1876 A 14 14 0 0 1 1890 14 V 46 H 70 Z" fill="#111827"/>
+<text x="92" y="30" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="20" font-weight="bold" fill="#FFFFFF">09｜两层延迟绑定（把重排装进 lmcache server） ★本次适配修改★</text>
+<text x="1870" y="29" text-anchor="end" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" fill="#E5E7EB">进程：lmcache server  lmcache_ascend/integration/sglang/unified_layout_relay.py L239/L312</text>
+<text x="96" y="75" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#6B7280">源码（真实代码节选，★ = 关键行，# ... = 省略无关分支）</text>
+<rect x="88" y="78" width="1784" height="785" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+<text x="96" y="96" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">def _bind_relay_once() -&gt; None:</text>
+<text x="96" y="117" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    import lmcache.v1.platform.devices.npu.cache_context as npu_cache_context</text>
+<text x="96" y="138" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    bound_detect = npu_cache_context.normalize_and_discover_per_layer_formats</text>
+<text x="96" y="159" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    if getattr(bound_detect, _PATCHED_FLAG, False):</text>
+<text x="96" y="180" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        return                                     # 已绑定 → 幂等返回</text>
+<text x="96" y="201" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    upstream_detect = bound_detect                 # 保存上游原函数</text>
+<text x="96" y="222" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve"></text>
+<text x="96" y="243" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    def detect_with_relay(kv_caches, layer_index_groups, serving_engine, ...):</text>
+<text x="96" y="264" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        discovered, formats = upstream_detect(...)  # 第 1 步：上游先正常探测</text>
+<text x="96" y="285" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        if serving_engine != EngineType.SGLANG:</text>
+<text x="96" y="306" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">            return discovered, formats             # 非 SGLang 引擎 → 原样返回</text>
+<text x="96" y="327" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        relayed = relay_sglang_registration(discovered, formats, _PENDING_INFOS.get())</text>
+<text x="96" y="348" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        if relayed is None:</text>
+<text x="96" y="369" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">            return discovered, formats             # 桥接失败 → 原样返回</text>
+<text x="96" y="390" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        layers, relayed_formats, relayed_infos = relayed</text>
+<text x="96" y="411" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        _RELAYED_INFOS.set(relayed_infos)          # 交接给随后的分组管理器</text>
+<text x="96" y="432" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#B91C1C" xml:space="preserve">        return layers, relayed_formats             # ★ 返回重排后的逐层结构 ★</text>
+<text x="96" y="453" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve"></text>
+<text x="96" y="474" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    npu_cache_context.normalize_and_discover_per_layer_formats = detect_with_relay</text>
+<text x="96" y="495" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    npu_cache_context.KVLayerGroupsManager = _RelayAwareKVLayerGroupsManager</text>
+<text x="96" y="516" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve"></text>
+<text x="96" y="537" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">def install_unified_layout_relay() -&gt; None:</text>
+<text x="96" y="558" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    from lmcache.v1.platform.devices.npu import NpuDeviceSpec</text>
+<text x="96" y="579" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    if getattr(NpuDeviceSpec.create_cache_context, _PATCHED_FLAG, False):</text>
+<text x="96" y="600" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        return                                   # 已包装 → 幂等返回</text>
+<text x="96" y="621" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    upstream_create = NpuDeviceSpec.create_cache_context</text>
+<text x="96" y="642" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve"></text>
+<text x="96" y="663" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    def create_cache_context_with_relay(self, *args, **kwargs):</text>
+<text x="96" y="684" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        infos = kwargs.get("engine_group_infos")  # 取出本次注册的分组声明</text>
+<text x="96" y="705" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        token = _PENDING_INFOS.set(infos)         # 存进 ContextVar（线程隔离）</text>
+<text x="96" y="726" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        try:</text>
+<text x="96" y="747" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#B91C1C" xml:space="preserve">            _bind_relay_once()                    # ★ 首次构造时才替换探测器 ★</text>
+<text x="96" y="768" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">            return upstream_create(self, *args, **kwargs)</text>
+<text x="96" y="789" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        finally:</text>
+<text x="96" y="810" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">            _PENDING_INFOS.reset(token)           # 无论成败都恢复现场</text>
+<text x="96" y="831" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve"></text>
+<text x="96" y="852" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    NpuDeviceSpec.create_cache_context = create_cache_context_with_relay</text>
+<text x="96" y="886" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#111827" font-weight="bold">语法讲解（面向小白）</text>
+<text x="96" y="908" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ 为什么要"两层包装、延迟绑定"：插件在 import lmcache 执行到一半时激活，那一刻 cache_context 模块还不能安全导入。于是先只包装"已经加载好"的 create_cache_context，等 lmcache server 第一次真正构造缓存上下文时，才在包装函</text>
+<text x="96" y="931" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">数内部完成真正的绑定。</text>
+<text x="96" y="954" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ ContextVar：上下文变量，类似"线程私有的全局变量"——多个线程并发注册时，每个线程读写自己的一份，互不串数据。</text>
+<text x="96" y="977" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ token = var.set(v) ... finally: var.reset(token)：set 返回的 token 用于 reset 恢复到 set 之前的值；finally 保证无论构造成功与否都恢复现场。</text>
+<text x="96" y="1000" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ 同样是熟悉的三连：__name__ 改回原名 + 打 _PATCHED_FLAG 标记 + 替换模块引用（和卡07 一模一样的套路）。</text></g>
+<g transform="translate(0,5912)"><line x1="130" y1="0" x2="130" y2="44" stroke="#64748B" stroke-width="3"/><path d="M 122 42 L 138 42 L 130 55 Z" fill="#64748B"/><text x="152" y="34" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14.5" fill="#475569" font-style="italic">（可选）第 4 类：opt-in 源码补丁（卡10）</text></g>
+<g transform="translate(0,5968)"><rect x="70" y="0" width="1820" height="436" rx="14" fill="#FFFFFF" stroke="#DC2626" stroke-width="3" stroke-dasharray="10 5"/>
+<path d="M 70 14 A 14 14 0 0 1 84 0 H 1876 A 14 14 0 0 1 1890 14 V 46 H 70 Z" fill="#111827"/>
+<text x="92" y="30" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="20" font-weight="bold" fill="#FFFFFF">10｜npu_model_compat._apply（opt-in 源码补丁） ★本次适配修改★</text>
+<text x="1870" y="29" text-anchor="end" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" fill="#E5E7EB">进程：启动脚本显式开启才生效  lmcache_ascend/integration/patch/sglang/npu_model_compat.py L30</text>
+<text x="96" y="75" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#6B7280">源码（真实代码节选，★ = 关键行，# ... = 省略无关分支）</text>
+<rect x="88" y="78" width="1784" height="218" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+<text x="96" y="96" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">def _apply(path: Path, old: str, new: str, marker: str) -&gt; None:</text>
+<text x="96" y="117" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    src = path.read_text(encoding="utf-8")</text>
+<text x="96" y="138" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    if marker in src:                    # 标记已在 → 已打过补丁</text>
+<text x="96" y="159" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        return</text>
+<text x="96" y="180" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#B91C1C" xml:space="preserve">    if src.count(old) != 1:              # ★ 目标代码必须恰好出现 1 次 ★</text>
+<text x="96" y="201" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        raise PatchError(f"{path}: expected exactly one match")</text>
+<text x="96" y="222" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    patched = src.replace(old, new)      # 字符串替换出补丁后的全文</text>
+<text x="96" y="243" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#B91C1C" xml:space="preserve">    ast.parse(patched)                   # ★ 先做语法检查，坏补丁不落盘 ★</text>
+<text x="96" y="264" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    shutil.copy2(path, str(path) + ".bak")       # 备份原文件</text>
+<text x="96" y="285" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    path.write_text(patched, encoding="utf-8")   # 落盘</text>
+<text x="96" y="319" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#111827" font-weight="bold">语法讲解（面向小白）</text>
+<text x="96" y="341" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ 这是唯一一处"直接改 SGLang 源码文件"的适配（其余都是运行时打补丁），而且是 opt-in——要在启动脚本里显式开启才生效，用于修复 GLM-5.3 / DeepSeek-V4 在 NPU 上的模型兼容问题。</text>
+<text x="96" y="364" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ src.count(old) != 1：数一下要替换的旧代码出现几次，必须恰好 1 次——0 次说明版本对不上，≥2 次说明会误伤别处，两种情况都拒绝修改（防呆设计）。</text>
+<text x="96" y="387" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ ast.parse(字符串)：把代码文本解析成语法树，只检查语法是否合法；语法不过就抛异常，补丁不会写进文件。</text>
+<text x="96" y="410" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ shutil.copy2 备份原文件为 .bak，万一补丁有问题可以手动恢复。</text></g>
+<g transform="translate(0,6404)"><line x1="130" y1="0" x2="130" y2="44" stroke="#64748B" stroke-width="3"/><path d="M 122 42 L 138 42 L 130 55 Z" fill="#64748B"/><text x="152" y="34" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14.5" fill="#475569" font-style="italic">适配代码讲完 → 进入上游 MP 链路（阶段 C）</text></g>
+<g transform="translate(0,6476)"><rect x="70" y="0" width="1820" height="62" rx="12" fill="#0F172A"/><text x="96" y="40" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="23" font-weight="bold" fill="#FFFFFF">阶段 C｜MP 冷路径：第一次见这段 prompt（上游代码，无需修改）</text><text x="1864" y="39" text-anchor="end" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15" fill="#94A3B8">进程：Scheduler</text></g>
+<g transform="translate(0,6560)"><rect x="70" y="0" width="1820" height="497" rx="14" fill="#ECFDF5" stroke="#059669" stroke-width="1.5"/>
+<path d="M 70 14 A 14 14 0 0 1 84 0 H 1876 A 14 14 0 0 1 1890 14 V 46 H 70 Z" fill="#059669"/>
+<text x="92" y="30" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="20" font-weight="bold" fill="#FFFFFF">11｜create_unified_radix_cache（装配岔路口） [MP 模式链路]</text>
+<text x="1870" y="29" text-anchor="end" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" fill="#E5E7EB">进程：Scheduler  srt/mem_cache/registry.py L180</text>
+<text x="96" y="75" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#6B7280">源码（真实代码节选，★ = 关键行，# ... = 省略无关分支）</text>
+<rect x="88" y="78" width="1784" height="302" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+<text x="96" y="96" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">def create_unified_radix_cache(ctx, *, cache_class=None) -&gt; BasePrefixCache:</text>
+<text x="96" y="117" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#6B7280" xml:space="preserve">    # ...(校验分支省略)...</text>
+<text x="96" y="138" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    if get_memory().enable_unified_cache_external_linker:</text>
+<text x="96" y="159" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#6B7280" xml:space="preserve">        # ★ 开了 --enable-lmcache：组装 MP 版缓存树 ★</text>
+<text x="96" y="180" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        return LMCacheUnifiedRadixCache(</text>
+<text x="96" y="201" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">            params,</text>
+<text x="96" y="222" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">            model_config=ctx.model_config,</text>
+<text x="96" y="243" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">            tp_size=ctx.tp_size, tp_rank=ctx.tp_rank,</text>
+<text x="96" y="264" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">            lmcache_config_file=get_memory().lmcache_config_file,   # LMCache 配置文件</text>
+<text x="96" y="285" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">            forward_stream=ctx.tp_worker.model_runner.forward_stream,</text>
+<text x="96" y="306" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        )</text>
+<text x="96" y="327" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#6B7280" xml:space="preserve">    # 没开 LMCache：组装普通 UnifiedRadixCache（单 SGLang 走这里）</text>
+<text x="96" y="348" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#6B7280" xml:space="preserve">    # ...(组装 FULL/SWA/MAMBA 组件并构造，省略)...</text>
+<text x="96" y="369" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    return UnifiedRadixCache(params)</text>
+<text x="96" y="403" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#059669" font-weight="bold">语法讲解（面向小白）</text>
+<text x="96" y="425" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ 这是图4启动链（第 02 篇）里 Scheduler 初始化内存池时走到的一个"装配车间"：同一个函数，按开关返回两种缓存树实现类。</text>
+<text x="96" y="448" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ if get_memory().enable_unified_cache_external_linker：读取启动参数里的 LMCache 开关；get_memory() 返回全局内存配置单例。</text>
+<text x="96" y="471" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ lmcache_config_file：LMCache 自己的配置文件路径（配置用几级存储、chunk 大小等），从启动参数透传给 MP 版缓存树。</text></g>
+<g transform="translate(0,7057)"><line x1="130" y1="0" x2="130" y2="44" stroke="#64748B" stroke-width="3"/><path d="M 122 42 L 138 42 L 130 55 Z" fill="#64748B"/><text x="152" y="34" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14.5" fill="#475569" font-style="italic">调用 LMCacheUnifiedRadixCache.__init__()</text></g>
+<g transform="translate(0,7113)"><rect x="70" y="0" width="1820" height="625" rx="14" fill="#ECFDF5" stroke="#059669" stroke-width="1.5"/>
+<path d="M 70 14 A 14 14 0 0 1 84 0 H 1876 A 14 14 0 0 1 1890 14 V 46 H 70 Z" fill="#059669"/>
+<text x="92" y="30" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="20" font-weight="bold" fill="#FFFFFF">12｜LMCacheUnifiedRadixCache.__init__（建树 + 接上 LMCache） [MP 模式链路]</text>
+<text x="1870" y="29" text-anchor="end" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" fill="#E5E7EB">进程：Scheduler  srt/mem_cache/storage/lmcache/lmcache_unified_radix_cache.py L51</text>
+<text x="96" y="75" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#6B7280">源码（真实代码节选，★ = 关键行，# ... = 省略无关分支）</text>
+<rect x="88" y="78" width="1784" height="407" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+<text x="96" y="96" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">def __init__(self, params, *, model_config, tp_size, tp_rank,</text>
+<text x="96" y="117" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">             lmcache_config_file, forward_stream) -&gt; None:</text>
+<text x="96" y="138" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#6B7280" xml:space="preserve">    # 先设 None 哨兵：下一行 super().__init__ 内部会调 reset()，</text>
+<text x="96" y="159" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#6B7280" xml:space="preserve">    # 而 reset() 会访问 self.lmcache_connector——此刻它必须已存在。</text>
+<text x="96" y="180" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    self.lmcache_connector: Optional[UnifiedLMCacheMPConnector] = None</text>
+<text x="96" y="201" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    super().__init__(params)                 # 父类先把"树"本身建好</text>
+<text x="96" y="222" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve"></text>
+<text x="96" y="243" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#6B7280" xml:space="preserve">    # ★ 创建 LMCache 连接器：负责和 lmcache server 进程通信 ★</text>
+<text x="96" y="264" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    self.lmcache_connector = UnifiedLMCacheMPConnector(</text>
+<text x="96" y="285" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        config_file=lmcache_config_file,</text>
+<text x="96" y="306" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        model_config=model_config, tp_size=tp_size, tp_rank=tp_rank,</text>
+<text x="96" y="327" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        page_size=self.page_size,</text>
+<text x="96" y="348" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        token_to_kv_pool_allocator=self.token_to_kv_pool_allocator,</text>
+<text x="96" y="369" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        req_to_token_pool=self.req_to_token_pool, ...</text>
+<text x="96" y="390" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    )</text>
+<text x="96" y="411" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    self._external_flows: dict[str, LMCacheExternalFlow] = {}  # rid → 流水登记簿</text>
+<text x="96" y="432" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    self._pending_stores: list[LMCachePendingStore] = []       # 待写回任务</text>
+<text x="96" y="453" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    self._forward_stream = forward_stream</text>
+<text x="96" y="474" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    atexit.register(self.shutdown)   # 进程退出前关闭连接、释放资源</text>
+<text x="96" y="508" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#059669" font-weight="bold">语法讲解（面向小白）</text>
+<text x="96" y="530" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ None 哨兵 + super().__init__ 的顺序：父类构造过程中会调用可被子类重写的 reset()，而 MP 版 reset() 要读 self.lmcache_connector——所以必须先把它设为 None（表示"还没有"），否则属性不存在直接报 AttributeError。</text>
+<text x="96" y="553" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ dict[str, X] / list[X]：类型标注，说明这是"请求号 → 外部缓存流水"的字典和待写回任务列表——两本记账簿贯穿后面的冷/热路径。</text>
+<text x="96" y="576" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ atexit.register(函数)：注册"进程退出前最后调用"的函数，即使异常退出也会执行 shutdown，关闭和 lmcache server 的连接。</text>
+<text x="96" y="599" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">★★ 挂接点：连接器构造时会解析 SGLang 的 KV 池（调用 _resolve_pool_tensors）——该方法已在启动时被阶段 B 的卡07 补丁替换成"认识昇腾堆叠池"的版本。上游代码一行没改，靠补丁生效。</text></g>
+<g transform="translate(0,7738)"><line x1="130" y1="0" x2="130" y2="44" stroke="#64748B" stroke-width="3"/><path d="M 122 42 L 138 42 L 130 55 Z" fill="#64748B"/><text x="152" y="34" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14.5" fill="#475569" font-style="italic">请求入队时调用 Scheduler._prefetch_kvcache()</text></g>
+<g transform="translate(0,7794)"><rect x="70" y="0" width="1820" height="476" rx="14" fill="#ECFDF5" stroke="#059669" stroke-width="1.5"/>
+<path d="M 70 14 A 14 14 0 0 1 84 0 H 1876 A 14 14 0 0 1 1890 14 V 46 H 70 Z" fill="#059669"/>
+<text x="92" y="30" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="20" font-weight="bold" fill="#FFFFFF">13｜Scheduler._prefetch_kvcache（入队时发起查询） [MP 模式链路]</text>
+<text x="1870" y="29" text-anchor="end" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" fill="#E5E7EB">进程：Scheduler  srt/managers/scheduler.py L3906</text>
+<text x="96" y="75" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#6B7280">源码（真实代码节选，★ = 关键行，# ... = 省略无关分支）</text>
+<rect x="88" y="78" width="1784" height="281" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+<text x="96" y="96" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">def _prefetch_kvcache(self, req: Req, storage_hit_end=None):</text>
+<text x="96" y="117" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    if self.enable_hicache_storage or self.enable_lmcache:  # 单 SGLang 直接跳过</text>
+<text x="96" y="138" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#6B7280" xml:space="preserve">        # 对照本地树做一次前缀匹配，填好 prefix_len / host_hit_length</text>
+<text x="96" y="159" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        req.init_next_round_input(self.tree_cache, cow_mamba=False)</text>
+<text x="96" y="180" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        last_host_node = req.last_host_node    # 本地匹配到的最深树节点</text>
+<text x="96" y="201" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        matched_len = req.prefix_len + req.host_hit_length   # 本地已命中长度</text>
+<text x="96" y="222" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        req.storage_prefetch_last_match_len = matched_len</text>
+<text x="96" y="243" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#6B7280" xml:space="preserve">        # 切片：切出"本地没有、要去 LMCache 问"的那段 token</text>
+<text x="96" y="264" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        match_end = req._compute_max_prefix_len(len(req.full_untruncated_fill_ids))</text>
+<text x="96" y="285" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        new_input_tokens = req.full_untruncated_fill_ids[matched_len:match_end]</text>
+<text x="96" y="306" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#6B7280" xml:space="preserve">        # ★ 向 MP 版缓存树发起预取（MP 模式下才有实际动作）★</text>
+<text x="96" y="327" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        return tree_cache.prefetch_from_storage(</text>
+<text x="96" y="348" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">            req.cache_request_handle, last_host_node, new_input_tokens, ...)</text>
+<text x="96" y="382" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#059669" font-weight="bold">语法讲解（面向小白）</text>
+<text x="96" y="404" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ 还记得图4阶段 F 的 _add_request_to_queue 吗？里面有个钩子调用 _prefetch_kvcache——就是这里。单 SGLang 没开存储，if 不成立直接跳过；MP 模式下才真正干活。</text>
+<text x="96" y="427" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ req.full_untruncated_fill_ids[matched_len:match_end]：切片复习——列表[a:b] 取出下标 a 到 b-1 的元素。这里切出"本地树没有、需要去 LMCache 查"的新 token 段。</text>
+<text x="96" y="450" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ enable_hicache_storage / enable_lmcache：两个启动开关，任意一个为真（or）才进入预取逻辑。</text></g>
+<g transform="translate(0,8270)"><line x1="130" y1="0" x2="130" y2="44" stroke="#64748B" stroke-width="3"/><path d="M 122 42 L 138 42 L 130 55 Z" fill="#64748B"/><text x="152" y="34" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14.5" fill="#475569" font-style="italic">调用 prefetch_from_storage()</text></g>
+<g transform="translate(0,8326)"><rect x="70" y="0" width="1820" height="644" rx="14" fill="#ECFDF5" stroke="#059669" stroke-width="1.5"/>
+<path d="M 70 14 A 14 14 0 0 1 84 0 H 1876 A 14 14 0 0 1 1890 14 V 46 H 70 Z" fill="#059669"/>
+<text x="92" y="30" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="20" font-weight="bold" fill="#FFFFFF">14｜prefetch_from_storage（提交异步查询） [MP 模式链路]</text>
+<text x="1870" y="29" text-anchor="end" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" fill="#E5E7EB">进程：Scheduler  srt/mem_cache/storage/lmcache/lmcache_unified_radix_cache.py L176</text>
+<text x="96" y="75" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#6B7280">源码（真实代码节选，★ = 关键行，# ... = 省略无关分支）</text>
+<rect x="88" y="78" width="1784" height="449" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+<text x="96" y="96" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">def prefetch_from_storage(self, request, last_host_node_id,</text>
+<text x="96" y="117" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">                          new_input_tokens, ...) -&gt; None:</text>
+<text x="96" y="138" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    del last_hash, prefix_keys, storage_hit_end   # 这几个参数本实现用不上</text>
+<text x="96" y="159" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    req_id = request.rid</text>
+<text x="96" y="180" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    if req_id in self._external_flows:            # 已有流水就不重复发起</text>
+<text x="96" y="201" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        return</text>
+<text x="96" y="222" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#6B7280" xml:space="preserve">    # 列表拼接：本地已命中 token + 新 token = 完整前缀</text>
+<text x="96" y="243" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    local_tokens = list(matched_prefix_tokens or [])</text>
+<text x="96" y="264" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    token_ids = local_tokens + list(new_input_tokens)</text>
+<text x="96" y="285" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    key = RadixKey(                                # 拼出查询用的 key</text>
+<text x="96" y="306" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        array("q", token_ids),                     # 紧凑整数数组</text>
+<text x="96" y="327" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        extra_key=extra_key, cache_salt=cache_salt,</text>
+<text x="96" y="348" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    ).page_aligned(self.page_size)                 # 长度对齐到页边界</text>
+<text x="96" y="369" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    if len(key) == 0:</text>
+<text x="96" y="390" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        return</text>
+<text x="96" y="411" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#6B7280" xml:space="preserve">    # ★ 提交异步查询：LMCache 后台查，立刻返回 lookup 句柄 ★</text>
+<text x="96" y="432" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    lookup = self.lmcache_connector.submit_lookup(</text>
+<text x="96" y="453" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        req_id, token_ids,</text>
+<text x="96" y="474" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        local_hit_tokens=min(len(local_tokens), len(key)), ...)</text>
+<text x="96" y="495" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#6B7280" xml:space="preserve">    # 登记进流水登记簿（dict 当"账本"用）</text>
+<text x="96" y="516" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    self._external_flows[req_id] = LMCacheExternalFlow(key=key, lookup=lookup)</text>
+<text x="96" y="550" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#059669" font-weight="bold">语法讲解（面向小白）</text>
+<text x="96" y="572" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ del 语句：del 变量名 = 把这些名字删掉。这里表示"这几个参数本实现用不上"，删掉防止误用（del 也可以删列表元素 / 字典键）。</text>
+<text x="96" y="595" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ submit_lookup 是异步的：立刻返回一个 lookup 句柄（相当于"取件码"），LMCache 在后台查"这段 token 的 KV 你有没有"，结果稍后再来取——不阻塞调度器。</text>
+<text x="96" y="618" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ page_aligned(self.page_size)：把 key 长度向上对齐到页边界——存储按页（page）管理，查询粒度也必须是整页。</text></g>
+<g transform="translate(0,8970)"><line x1="130" y1="0" x2="130" y2="44" stroke="#64748B" stroke-width="3"/><path d="M 122 42 L 138 42 L 130 55 Z" fill="#64748B"/><text x="152" y="34" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14.5" fill="#475569" font-style="italic">组批前调用 check_prefetch_progress()</text></g>
+<g transform="translate(0,9026)"><rect x="70" y="0" width="1820" height="686" rx="14" fill="#ECFDF5" stroke="#059669" stroke-width="1.5"/>
+<path d="M 70 14 A 14 14 0 0 1 84 0 H 1876 A 14 14 0 0 1 1890 14 V 46 H 70 Z" fill="#059669"/>
+<text x="92" y="30" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="20" font-weight="bold" fill="#FFFFFF">15｜check_prefetch_progress（组批前问：查好了吗？） [MP 模式链路]</text>
+<text x="1870" y="29" text-anchor="end" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" fill="#E5E7EB">进程：Scheduler  srt/mem_cache/storage/lmcache/lmcache_unified_radix_cache.py L221</text>
+<text x="96" y="75" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#6B7280">源码（真实代码节选，★ = 关键行，# ... = 省略无关分支）</text>
+<rect x="88" y="78" width="1784" height="491" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+<text x="96" y="96" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">def check_prefetch_progress(self, handle) -&gt; bool:</text>
+<text x="96" y="117" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    flow = self._external_flows.get(handle.rid)   # dict.get：查不到返回 None</text>
+<text x="96" y="138" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    if flow is None:</text>
+<text x="96" y="159" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        return True                               # 没有流水 → 可以组批</text>
+<text x="96" y="180" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    if flow.cancelled:</text>
+<text x="96" y="201" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        return False</text>
+<text x="96" y="222" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    if flow.total_hit is None:                    # 查询结果还没取过</text>
+<text x="96" y="243" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        total_hit = self.lmcache_connector.poll_lookup(flow.lookup)  # 取结果</text>
+<text x="96" y="264" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        if total_hit is None:</text>
+<text x="96" y="285" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">            return False                          # 还没查完 → 下一轮再看</text>
+<text x="96" y="306" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#6B7280" xml:space="preserve">        # 多卡握手：每张卡报本地命中长度，取 MIN 保证全卡一致</text>
+<text x="96" y="327" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        latest = super().match_prefix(MatchPrefixParams(key=flow.key))</text>
+<text x="96" y="348" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        local_hit = torch.tensor([latest.device_prefix_len], dtype=torch.int64)</text>
+<text x="96" y="369" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        self.lmcache_connector.parallel_all_reduce(</text>
+<text x="96" y="390" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">            local_hit, torch.distributed.ReduceOp.MIN)</text>
+<text x="96" y="411" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        total_hit = min(total_hit, len(flow.key))</text>
+<text x="96" y="432" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        local_hit_tokens = int(local_hit.item())  # .item()：张量 → Python 数</text>
+<text x="96" y="453" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        if total_hit &lt;= local_hit_tokens:         # LMCache 没有更多 → 流水注销</text>
+<text x="96" y="474" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">            self._external_flows.pop(handle.rid, None)</text>
+<text x="96" y="495" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">            return True                           # 按普通请求处理</text>
+<text x="96" y="516" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        flow.total_hit = total_hit                # 记账：外部还能提供这么多</text>
+<text x="96" y="537" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        flow.local_hit_tokens = local_hit_tokens</text>
+<text x="96" y="558" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    return True</text>
+<text x="96" y="592" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#059669" font-weight="bold">语法讲解（面向小白）</text>
+<text x="96" y="614" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ poll（轮询）模式：submit_lookup 提交后不等待，每次调度循环来问一次"查好了吗"。poll_lookup 返回 None 表示还没好——用 None 当"暂无结果"信号是异步编程的常用写法。</text>
+<text x="96" y="637" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ parallel_all_reduce(张量, ReduceOp.MIN)：张量并行时每张卡各有一棵自己的树，"命中多长"必须全卡一致，否则各卡算的前缀不一样就乱了。MIN 归约 = 取所有卡的最小值。</text>
+<text x="96" y="660" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ self._external_flows.pop(键, None)：从字典删除该键并返回值；键不存在时返回 None（第二个参数就是默认值），不抛异常。</text></g>
+<g transform="translate(0,9712)"><line x1="130" y1="0" x2="130" y2="44" stroke="#64748B" stroke-width="3"/><path d="M 122 42 L 138 42 L 130 55 Z" fill="#64748B"/><text x="152" y="34" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14.5" fill="#475569" font-style="italic">查到命中 → 热路径 match_prefix()（阶段 D）</text></g>
+<g transform="translate(0,9784)"><rect x="70" y="0" width="1820" height="62" rx="12" fill="#0F172A"/><text x="96" y="40" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="23" font-weight="bold" fill="#FFFFFF">阶段 D｜MP 热路径：把存储里的 KV 搬回 NPU（上游代码，无需修改）</text><text x="1864" y="39" text-anchor="end" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15" fill="#94A3B8">进程：Scheduler</text></g>
+<g transform="translate(0,9868)"><rect x="70" y="0" width="1820" height="646" rx="14" fill="#ECFDF5" stroke="#059669" stroke-width="1.5"/>
+<path d="M 70 14 A 14 14 0 0 1 84 0 H 1876 A 14 14 0 0 1 1890 14 V 46 H 70 Z" fill="#059669"/>
+<text x="92" y="30" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="20" font-weight="bold" fill="#FFFFFF">16｜match_prefix（把命中数报给调度器） [MP 模式链路]</text>
+<text x="1870" y="29" text-anchor="end" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" fill="#E5E7EB">进程：Scheduler  srt/mem_cache/storage/lmcache/lmcache_unified_radix_cache.py L106</text>
+<text x="96" y="75" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#6B7280">源码（真实代码节选，★ = 关键行，# ... = 省略无关分支）</text>
+<rect x="88" y="78" width="1784" height="428" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+<text x="96" y="96" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">def match_prefix(self, params) -&gt; MatchResult:</text>
+<text x="96" y="117" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    flow = self._external_flows.get(params.req.rid)   # 查流水登记簿</text>
+<text x="96" y="138" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    result = super().match_prefix(params)             # 第 1 步：本地树先找</text>
+<text x="96" y="159" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    if flow is None or flow.total_hit is None:</text>
+<text x="96" y="180" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        return result       # 没有外部命中 → 和单 SGLang 完全一样</text>
+<text x="96" y="201" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    total_hit = min(flow.total_hit, requested_key_len, len(flow.key))</text>
+<text x="96" y="222" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    local_hit = result.device_prefix_len</text>
+<text x="96" y="243" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    if total_hit &lt;= local_hit:</text>
+<text x="96" y="264" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        return result       # 外部没有额外收益</text>
+<text x="96" y="285" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    if flow.load is None:</text>
+<text x="96" y="306" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#6B7280" xml:space="preserve">        # ★ 情况 A：查询有结果但还没发起搬运 → 先"报数" ★</text>
+<text x="96" y="327" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        external_hit = total_hit - local_hit</text>
+<text x="96" y="348" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        return result._replace(</text>
+<text x="96" y="369" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">            host_hit_length=external_hit,   # 告诉调度器：还有这么多在路上了</text>
+<text x="96" y="390" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">            full_kv_hit_length=max(result.full_kv_hit_length, total_hit))</text>
+<text x="96" y="411" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#6B7280" xml:space="preserve">    # ★ 情况 B：搬运已提交 → 已到货的 slot 直接算进 device 命中 ★</text>
+<text x="96" y="432" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    suffix = flow.load.device_indices[skip : skip + max(total_hit - local_hit, 0)]</text>
+<text x="96" y="453" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    return result._replace(</text>
+<text x="96" y="474" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        device_prefix_len=local_hit + len(suffix),</text>
+<text x="96" y="495" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        host_hit_length=0)   # 已经算进 device 了，host 部分清零</text>
+<text x="96" y="529" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#059669" font-weight="bold">语法讲解（面向小白）</text>
+<text x="96" y="551" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ result._replace(字段=新值)：MatchResult 是不可变数据对象；_replace 不修改原对象，而是复制一份、把指定字段换掉后返回新对象（函数式风格，更安全，别处持有的旧结果不受影响）。</text>
+<text x="96" y="574" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ 情况 A（flow.load is None）：刚查完还没搬。先把"外部还能提供多少"写进 host_hit_length 报给调度器，调度器据此决定这个请求值不值得进批。</text>
+<text x="96" y="597" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ 情况 B（搬运已提交）：把已经搬到 NPU 的 slot（flow.load.device_indices 的切片 suffix）直接算进 device_prefix_len，调度器据此让 prefill 从更靠后的 token 开始算。</text>
+<text x="96" y="620" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ 切片 [skip : skip + n] 复习：从下标 skip 开始取 n 个元素。</text></g>
+<g transform="translate(0,10514)"><line x1="130" y1="0" x2="130" y2="44" stroke="#64748B" stroke-width="3"/><path d="M 122 42 L 138 42 L 130 55 Z" fill="#64748B"/><text x="152" y="34" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14.5" fill="#475569" font-style="italic">请求进批后调用 init_load_back()</text></g>
+<g transform="translate(0,10570)"><rect x="70" y="0" width="1820" height="497" rx="14" fill="#ECFDF5" stroke="#059669" stroke-width="1.5"/>
+<path d="M 70 14 A 14 14 0 0 1 84 0 H 1876 A 14 14 0 0 1 1890 14 V 46 H 70 Z" fill="#059669"/>
+<text x="92" y="30" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="20" font-weight="bold" fill="#FFFFFF">17｜init_load_back（发起搬运的入口） [MP 模式链路]</text>
+<text x="1870" y="29" text-anchor="end" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" fill="#E5E7EB">进程：Scheduler  srt/mem_cache/storage/lmcache/lmcache_unified_radix_cache.py L357</text>
+<text x="96" y="75" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#6B7280">源码（真实代码节选，★ = 关键行，# ... = 省略无关分支）</text>
+<rect x="88" y="78" width="1784" height="302" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+<text x="96" y="96" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">def init_load_back(self, params) -&gt; tuple[int, NodeId]:</text>
+<text x="96" y="117" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    req = params.req</text>
+<text x="96" y="138" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    flow = self._external_flows.get(req.rid)</text>
+<text x="96" y="159" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#6B7280" xml:space="preserve">    # 没流水 / 没查完 / 已在搬 → 不用再搬</text>
+<text x="96" y="180" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    if flow is None or flow.total_hit is None or flow.load is not None:</text>
+<text x="96" y="201" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        return 0, params.best_match_node</text>
+<text x="96" y="222" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#B91C1C" xml:space="preserve">    loaded_len = self._start_external_load(flow, req)   # ★ 发起搬运 ★</text>
+<text x="96" y="243" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    if loaded_len is None:        # None 当"失败"信号</text>
+<text x="96" y="264" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        req.storage_hit_length = 0        # 清掉各种命中标记</text>
+<text x="96" y="285" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        req.host_hit_length = 0</text>
+<text x="96" y="306" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        self._retire_loaded_flow(req.rid) # 释放查询时上的远端锁</text>
+<text x="96" y="327" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        return 0, params.best_match_node  # 退化成普通请求，照常 prefill</text>
+<text x="96" y="348" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#6B7280" xml:space="preserve">    # 成功：返回"额外搬了多少 token"，调度器据此缩短 prefill 长度</text>
+<text x="96" y="369" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    return loaded_len, params.best_match_node</text>
+<text x="96" y="403" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#059669" font-weight="bold">语法讲解（面向小白）</text>
+<text x="96" y="425" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ 返回类型 tuple[int, NodeId]：一次返回两个值（Python 函数返回元组，调用方用两个变量接住——图4讲过的元组解包）。</text>
+<text x="96" y="448" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ or 链复习：三个条件任意一个成立都说明"不用搬"——没流水、查询没结果、已经在搬了。</text>
+<text x="96" y="471" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ 用 None 当失败信号：_start_external_load 返回 None 表示搬运被取消（比如多卡握手失败），调用方把命中标记清零，请求退化成普通请求照常 prefill——绝不会因为缓存问题让请求失败。</text></g>
+<g transform="translate(0,11067)"><line x1="130" y1="0" x2="130" y2="44" stroke="#64748B" stroke-width="3"/><path d="M 122 42 L 138 42 L 130 55 Z" fill="#64748B"/><text x="152" y="34" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14.5" fill="#475569" font-style="italic">调用 _start_external_load()</text></g>
+<g transform="translate(0,11123)"><rect x="70" y="0" width="1820" height="623" rx="14" fill="#ECFDF5" stroke="#059669" stroke-width="1.5"/>
+<path d="M 70 14 A 14 14 0 0 1 84 0 H 1876 A 14 14 0 0 1 1890 14 V 46 H 70 Z" fill="#059669"/>
+<text x="92" y="30" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="20" font-weight="bold" fill="#FFFFFF">18｜_start_external_load（分配槽位 + 提交搬运） [MP 模式链路]</text>
+<text x="1870" y="29" text-anchor="end" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" fill="#E5E7EB">进程：Scheduler  srt/mem_cache/storage/lmcache/lmcache_unified_radix_cache.py L553</text>
+<text x="96" y="75" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#6B7280">源码（真实代码节选，★ = 关键行，# ... = 省略无关分支）</text>
+<rect x="88" y="78" width="1784" height="428" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+<text x="96" y="96" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">def _start_external_load(self, flow, req) -&gt; Optional[int]:</text>
+<text x="96" y="117" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    local_hit = flow.local_hit_tokens       # 本地已有的长度</text>
+<text x="96" y="138" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    total_hit = min(flow.total_hit, len(flow.key))</text>
+<text x="96" y="159" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    if total_hit &lt;= local_hit:</text>
+<text x="96" y="180" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        return 0                             # 没有额外可搬的</text>
+<text x="96" y="201" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#6B7280" xml:space="preserve">    # 在 NPU 的 KV 池里申请 num_tokens 个空槽位，准备接收搬来的 KV</text>
+<text x="96" y="222" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    num_tokens = total_hit - local_hit</text>
+<text x="96" y="243" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    device_indices = self._allocate_external_slots(num_tokens)</text>
+<text x="96" y="264" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#6B7280" xml:space="preserve">    # ★ 多卡握手：任何一张卡没申请到槽位 → 全体放弃 ★</text>
+<text x="96" y="285" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    allocation_ok = torch.tensor([int(...)], dtype=torch.int32, device="cpu")</text>
+<text x="96" y="306" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    self.lmcache_connector.parallel_all_reduce(</text>
+<text x="96" y="327" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        allocation_ok, torch.distributed.ReduceOp.MIN)</text>
+<text x="96" y="348" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    if not allocation_ok.item():</text>
+<text x="96" y="369" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#6B7280" xml:space="preserve">        # 回滚：释放刚才申请的槽位和锁（代码省略）</text>
+<text x="96" y="390" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        return None                          # 通知上层：本次搬运取消</text>
+<text x="96" y="411" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#6B7280" xml:space="preserve">    # ★ 提交异步搬运：LMCache 把这段 KV 从 CPU 内存/磁盘/远端读进槽位 ★</text>
+<text x="96" y="432" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    flow.load = self.lmcache_connector.submit_load(</text>
+<text x="96" y="453" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        flow.lookup,</text>
+<text x="96" y="474" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        self.lmcache_connector.device_indices_by_group(device_indices, ...), ...)</text>
+<text x="96" y="495" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    return num_tokens                         # 返回"预计能多命中多少"</text>
+<text x="96" y="529" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#059669" font-weight="bold">语法讲解（面向小白）</text>
+<text x="96" y="551" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ 多卡握手复习（和冷路径的 all_reduce MIN 同一个思想）：张量并行下必须"要么所有卡都搬，要么都不搬"。每张卡把"我申请到槽位了吗"（1/0）放进张量，MIN 归约后只要有一张卡是 0，全体回滚。</text>
+<text x="96" y="574" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ torch.tensor([值], dtype=..., device="cpu")：手工造一个单元素张量——因为 all_reduce 只能对张量做，不能对 Python 整数做。</text>
+<text x="96" y="597" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ submit_load 也是异步的：立刻返回 future 存进 flow.load，搬运在后台进行，调度器不用等——可以先去组别的批。</text></g>
+<g transform="translate(0,11746)"><line x1="130" y1="0" x2="130" y2="44" stroke="#64748B" stroke-width="3"/><path d="M 122 42 L 138 42 L 130 55 Z" fill="#64748B"/><text x="152" y="34" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14.5" fill="#475569" font-style="italic">调度循环每轮调用 check_hicache_events()</text></g>
+<g transform="translate(0,11802)"><rect x="70" y="0" width="1820" height="560" rx="14" fill="#ECFDF5" stroke="#059669" stroke-width="1.5"/>
+<path d="M 70 14 A 14 14 0 0 1 84 0 H 1876 A 14 14 0 0 1 1890 14 V 46 H 70 Z" fill="#059669"/>
+<text x="92" y="30" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="20" font-weight="bold" fill="#FFFFFF">19｜check_hicache_events（收快递） [MP 模式链路]</text>
+<text x="1870" y="29" text-anchor="end" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" fill="#E5E7EB">进程：Scheduler  srt/mem_cache/storage/lmcache/lmcache_unified_radix_cache.py L278</text>
+<text x="96" y="75" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#6B7280">源码（真实代码节选，★ = 关键行，# ... = 省略无关分支）</text>
+<rect x="88" y="78" width="1784" height="365" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+<text x="96" y="96" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">def check_hicache_events(self) -&gt; None:</text>
+<text x="96" y="117" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#6B7280" xml:space="preserve">    # 列表推导式：筛出"搬运已提交但还没完成"的流水</text>
+<text x="96" y="138" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    load_flows = [</text>
+<text x="96" y="159" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        flow</text>
+<text x="96" y="180" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        for flow in self._external_flows.values()</text>
+<text x="96" y="201" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        if flow.load is not None and not flow.load_completed</text>
+<text x="96" y="222" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    ]</text>
+<text x="96" y="243" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#6B7280" xml:space="preserve">    # 问连接器：这批搬运任务里有几个已经到货了？</text>
+<text x="96" y="264" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    ready_loads = self.lmcache_connector.ready_prefix_count(</text>
+<text x="96" y="285" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        [f.load for f in load_flows])</text>
+<text x="96" y="306" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    for flow in load_flows[:ready_loads]:   # 切片：只处理已到货的前 n 个</text>
+<text x="96" y="327" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        success = self.lmcache_connector.complete_load(flow.load)  # 确收</text>
+<text x="96" y="348" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        flow.load_completed = True</text>
+<text x="96" y="369" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        if not success:</text>
+<text x="96" y="390" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">            self._finish_failed_load(flow)      # 到货但有损 → 回滚</text>
+<text x="96" y="411" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        else:</text>
+<text x="96" y="432" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#B91C1C" xml:space="preserve">            self._finish_successful_load(flow)  # ★ 到货成功，登记可用 slot ★</text>
+<text x="96" y="466" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#059669" font-weight="bold">语法讲解（面向小白）</text>
+<text x="96" y="488" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ 这是每轮调度循环的"收快递"环节（在 get_next_batch_to_run 开头被调用）：不阻塞等待，每轮问一次"有几个搬运到了"。</text>
+<text x="96" y="511" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ 列表推导式 [x for x in ... if 条件]：一行完成"筛选"——从所有流水里挑出"已提交搬运且尚未完成"的那些。</text>
+<text x="96" y="534" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ ready_prefix_count 返回已到货的数量 n，load_flows[:n] 用切片只处理这 n 个；complete_load 做"确收"，成功就把 slot 登记为可用（_finish_successful_load），失败就回滚（_finish_failed_load）。</text></g>
+<g transform="translate(0,12362)"><line x1="130" y1="0" x2="130" y2="44" stroke="#64748B" stroke-width="3"/><path d="M 122 42 L 138 42 L 130 55 Z" fill="#64748B"/><text x="152" y="34" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14.5" fill="#475569" font-style="italic">prefill 完成后调用 checkpoint()</text></g>
+<g transform="translate(0,12418)"><rect x="70" y="0" width="1820" height="476" rx="14" fill="#ECFDF5" stroke="#059669" stroke-width="1.5"/>
+<path d="M 70 14 A 14 14 0 0 1 84 0 H 1876 A 14 14 0 0 1 1890 14 V 46 H 70 Z" fill="#059669"/>
+<text x="92" y="30" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="20" font-weight="bold" fill="#FFFFFF">20｜checkpoint（发布 + 存回） [MP 模式链路]</text>
+<text x="1870" y="29" text-anchor="end" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" fill="#E5E7EB">进程：Scheduler  srt/mem_cache/storage/lmcache/lmcache_unified_radix_cache.py L270</text>
+<text x="96" y="75" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#6B7280">源码（真实代码节选，★ = 关键行，# ... = 省略无关分支）</text>
+<rect x="88" y="78" width="1784" height="281" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+<text x="96" y="96" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">def checkpoint(self, req, *, up_to, **kwargs) -&gt; None:</text>
+<text x="96" y="117" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#6B7280" xml:space="preserve">    # 第 1 步：把搬到 NPU 的 KV 正式"发布"进本地树</text>
+<text x="96" y="138" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#6B7280" xml:space="preserve">    # （把这些 slot 挂到树节点上并写进 req_to_token 映射表，</text>
+<text x="96" y="159" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#6B7280" xml:space="preserve">    #   让 prefill 直接引用它们）</text>
+<text x="96" y="180" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    self._publish_external_loaded_prefix(req, token_ids_len=up_to)</text>
+<text x="96" y="201" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#6B7280" xml:space="preserve">    # 第 2 步：父类的常规 checkpoint（更新树节点、锁引用计数）</text>
+<text x="96" y="222" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    super().checkpoint(req, up_to=up_to, **kwargs)</text>
+<text x="96" y="243" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#6B7280" xml:space="preserve">    # 第 3 步：这条外部流水退役（锁、临时状态清掉）</text>
+<text x="96" y="264" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    self._retire_loaded_flow(req.rid)</text>
+<text x="96" y="285" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#6B7280" xml:space="preserve">    # 第 4 步：★ 把本请求新算出来的 KV 存回 LMCache ★</text>
+<text x="96" y="306" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    self._submit_store(req, req.full_untruncated_fill_ids[:up_to])</text>
+<text x="96" y="327" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    if req.finished():</text>
+<text x="96" y="348" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        self._request_session_finish(req.rid)</text>
+<text x="96" y="382" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#059669" font-weight="bold">语法讲解（面向小白）</text>
+<text x="96" y="404" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ 一个函数四步流水：发布（publish）→ 父类检查点 → 流水退役 → 写回存储。前 3 步收拾"借来的"，第 4 步存"新算的"。</text>
+<text x="96" y="427" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ req.full_untruncated_fill_ids[:up_to]：切片取出"到目前为止的全部 token"（prompt + 已生成的），作为要存回的 key。</text>
+<text x="96" y="450" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ req.finished()：请求已生成完毕时额外做会话收尾（_request_session_finish）。</text></g>
+<g transform="translate(0,12894)"><line x1="130" y1="0" x2="130" y2="44" stroke="#64748B" stroke-width="3"/><path d="M 122 42 L 138 42 L 130 55 Z" fill="#64748B"/><text x="152" y="34" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14.5" fill="#475569" font-style="italic">调用 _submit_store()</text></g>
+<g transform="translate(0,12950)"><rect x="70" y="0" width="1820" height="644" rx="14" fill="#ECFDF5" stroke="#059669" stroke-width="1.5"/>
+<path d="M 70 14 A 14 14 0 0 1 84 0 H 1876 A 14 14 0 0 1 1890 14 V 46 H 70 Z" fill="#059669"/>
+<text x="92" y="30" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="20" font-weight="bold" fill="#FFFFFF">21｜_submit_store（异步写回 LMCache） [MP 模式链路]</text>
+<text x="1870" y="29" text-anchor="end" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" fill="#E5E7EB">进程：Scheduler  srt/mem_cache/storage/lmcache/lmcache_unified_radix_cache.py L879</text>
+<text x="96" y="75" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#6B7280">源码（真实代码节选，★ = 关键行，# ... = 省略无关分支）</text>
+<rect x="88" y="78" width="1784" height="449" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+<text x="96" y="96" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">def _submit_store(self, req, token_ids) -&gt; None:</text>
+<text x="96" y="117" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    key = RadixKey(token_ids, req.extra_key, ...).page_aligned(self.page_size)</text>
+<text x="96" y="138" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#6B7280" xml:space="preserve">    # 向下对齐到 chunk 整数倍：整除 // 再乘回去（经典写法）</text>
+<text x="96" y="159" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    aligned_len = (</text>
+<text x="96" y="180" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        len(key) // self.lmcache_connector.chunk_size</text>
+<text x="96" y="201" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        * self.lmcache_connector.chunk_size</text>
+<text x="96" y="222" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    )</text>
+<text x="96" y="243" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    key = key[:aligned_len]</text>
+<text x="96" y="264" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    if len(key) == 0:</text>
+<text x="96" y="285" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        return</text>
+<text x="96" y="306" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#6B7280" xml:space="preserve">    # 多卡只能存"所有卡都有的公共部分"（all_reduce MIN 握手）</text>
+<text x="96" y="327" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    matched = super().match_prefix(MatchPrefixParams(key=key))</text>
+<text x="96" y="348" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    resident_len = torch.tensor([min(matched.device_prefix_len, len(key))], ...)</text>
+<text x="96" y="369" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    self.lmcache_connector.parallel_all_reduce(</text>
+<text x="96" y="390" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        resident_len, torch.distributed.ReduceOp.MIN)</text>
+<text x="96" y="411" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#6B7280" xml:space="preserve">    # 去重：只存 store_start 之后的新增部分，避免重复写</text>
+<text x="96" y="432" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    store_start = self.lmcache_connector.get_store_start(req.rid, len(key))</text>
+<text x="96" y="453" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    if resident_len &lt;= store_start:</text>
+<text x="96" y="474" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        return</text>
+<text x="96" y="495" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#6B7280" xml:space="preserve">    # ★ 提交异步写回：数据发往 lmcache server 进程 ★</text>
+<text x="96" y="516" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#6B7280" xml:space="preserve">    #   self.lmcache_connector.store(key, kv_indices, ...)</text>
+<text x="96" y="550" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#059669" font-weight="bold">语法讲解（面向小白）</text>
+<text x="96" y="572" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ len(key) // chunk * chunk：整除再乘回去 = 向下取整到 chunk 的整数倍——存储以 chunk 为单位，长度必须对齐。</text>
+<text x="96" y="595" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ 去重：get_store_start 记着"这个请求之前存到哪了"，只写新增部分，避免同一个前缀被反复写。</text>
+<text x="96" y="618" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">★★ 挂接点：写回的数据到达 lmcache server 进程后，张量注册要走被阶段 B 的卡08/09 补丁包装过的探测器（重排成昇腾内核接受的布局），描述符由卡05 补丁给全——上游 store 代码一行没改。</text></g>
+<g transform="translate(0,13594)"><line x1="130" y1="0" x2="130" y2="44" stroke="#64748B" stroke-width="3"/><path d="M 122 42 L 138 42 L 130 55 Z" fill="#64748B"/><text x="152" y="34" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14.5" fill="#475569" font-style="italic">进入总结（阶段 E）</text></g>
+<g transform="translate(0,13666)"><rect x="70" y="0" width="1820" height="62" rx="12" fill="#0F172A"/><text x="96" y="40" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="23" font-weight="bold" fill="#FFFFFF">阶段 E｜总结：一条请求的完整旅程 + 适配挂接点对照</text><text x="1864" y="39" text-anchor="end" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15" fill="#94A3B8">把两张图连起来看</text></g>
+<g transform="translate(0,13750)"><rect x="70" y="0" width="1820" height="202" rx="14" fill="#FEF2F2" stroke="#DC2626" stroke-width="1.5"/>
+<text x="94" y="30" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="19" font-weight="bold" fill="#DC2626">冷路径 vs 热路径：一条 prompt 的完整旅程</text>
+<text x="98" y="60" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="16" fill="#1F2937" xml:space="preserve">【冷路径】第一次见到某段 prompt：入队 → _prefetch_kvcache → prefetch_from_storage 提交查询 → check_prefetch_progress 取结果：LMCache 里没有 → 流水注销 → 照常 prefill 全部 token → 结束时 checkpoint → _submit</text>
+<text x="98" y="84" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="16" fill="#1F2937" xml:space="preserve">_store 把 KV 存回 LMCache。</text>
+<text x="98" y="108" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="16" fill="#1F2937" xml:space="preserve">【热路径】第二次见到相同开头：入队 → 提交查询 → 取结果：命中 N 个 token → 组批时 match_prefix 把命中数报给调度器 → init_load_back → _start_external_load 分配槽位并发起搬运 → check_hicache_events 收到货 → check</text>
+<text x="98" y="132" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="16" fill="#1F2937" xml:space="preserve">point 发布进树 → prefill 只需算剩余的新 token → 结束时把新增 KV 也存回去，供后来的请求命中。</text>
+<text x="98" y="156" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="16" fill="#1F2937" xml:space="preserve">对照图4：冷路径 = 图4 的调度/前向链路原样跑一遍（多了一次"查无结果"）；热路径 = 用搬运替代了前 N 个 token 的 prefill 计算——这就是 MP 模式省时间的全部来源。</text></g>
+<g transform="translate(0,13952)"><line x1="130" y1="0" x2="130" y2="44" stroke="#64748B" stroke-width="3"/><path d="M 122 42 L 138 42 L 130 55 Z" fill="#64748B"/><text x="152" y="34" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14.5" fill="#475569" font-style="italic">调用</text></g>
+<g transform="translate(0,14008)"><rect x="70" y="0" width="1820" height="202" rx="14" fill="#FFFFFF" stroke="#111827" stroke-width="1.5"/>
+<text x="94" y="30" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="19" font-weight="bold" fill="#111827">★适配修改挂接位置对照表（上游代码 ↔ 红虚线卡）</text>
+<text x="98" y="60" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="16" fill="#1F2937" xml:space="preserve">挂接点①（启动时）：scheduler 进程和 lmcache server 进程 import lmcache 的瞬间，lmcache_ascend/__init__.py 激活块（卡04）自动执行，装上全部补丁——两边的日志兼容都靠卡03。</text>
+<text x="98" y="84" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="16" fill="#1F2937" xml:space="preserve">挂接点②（连接器构造时）：阶段 C 卡12 的 __init__ 创建 UnifiedLMCacheMPConnector，内部解析 KV 池要调用 _resolve_pool_tensors——该方法已被卡07 替换，堆叠池由卡06 切成逐层视图。</text>
+<text x="98" y="108" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="16" fill="#1F2937" xml:space="preserve">挂接点③（server 建上下文时）：lmcache server 第一次构造缓存上下文，走到被卡09 包装的 create_cache_context，探测器被换成卡08 的重排逻辑，把 SGLang 扁平注册重排成昇腾内核格式 16/17。</text>
+<text x="98" y="132" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="16" fill="#1F2937" xml:space="preserve">挂接点④（构造描述符时）：工厂模块里的 PageBufferShapeDesc 已被卡05 重绑为插件类，昇腾内核拿到带 32 字节扩展字段的完整描述符。</text>
+<text x="98" y="156" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="16" fill="#1F2937" xml:space="preserve">结论：上游 SGLang / LMCache 代码一行未改（除 opt-in 的卡10 源码补丁外），全部适配都在 import 时以 monkey patch 方式注入——所以图4的链路在 MP 模式下依然成立，只是缓存树换了类、数据布局在进出内核时被补丁"翻译"了一次。</text></g>
+<g transform="translate(0,14210)"><line x1="130" y1="0" x2="130" y2="44" stroke="#64748B" stroke-width="3"/><path d="M 122 42 L 138 42 L 130 55 Z" fill="#64748B"/><text x="152" y="34" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14.5" fill="#475569" font-style="italic">调用</text></g></svg>

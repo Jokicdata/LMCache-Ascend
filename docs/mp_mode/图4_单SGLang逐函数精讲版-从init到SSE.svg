@@ -1,0 +1,675 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1960" height="15695" viewBox="0 0 1960 15695" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif"><rect width="1960" height="15695" fill="#F6F7F9"/><rect x="0" y="0" width="1960" height="150" fill="#0F172A"/>
+<text x="70" y="62" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="34" font-weight="bold" fill="#FFFFFF">图4｜单 SGLang 全链路·逐函数精讲版（从 init 到 SSE）</text>
+<text x="70" y="98" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="17" fill="#CBD5E1">每个函数一张卡：上半部分是真实源码节选（★=关键行），下半部分是从 Python 基础语法讲起的解释。按 01→34 顺序阅读。基于 SGLang v0.5.23。</text>
+<rect x="70" y="116" width="15" height="15" rx="3" fill="#DC2626"/>
+<text x="91" y="129" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" fill="#E2E8F0">★本次适配修改★（红虚线框）</text>
+<rect x="300.4" y="116" width="15" height="15" rx="3" fill="#DC2626"/>
+<text x="321.4" y="129" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" fill="#E2E8F0">MP 模式链路</text>
+<rect x="426.5" y="116" width="15" height="15" rx="3" fill="#2563EB"/>
+<text x="447.5" y="129" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" fill="#E2E8F0">主进程</text>
+<rect x="515.5" y="116" width="15" height="15" rx="3" fill="#059669"/>
+<text x="536.5" y="129" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" fill="#E2E8F0">Scheduler</text>
+<rect x="631.8" y="116" width="15" height="15" rx="3" fill="#7C3AED"/>
+<text x="652.8" y="129" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" fill="#E2E8F0">NPU 前向</text>
+<rect x="737.5999999999999" y="116" width="15" height="15" rx="3" fill="#D97706"/>
+<text x="758.5999999999999" y="129" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" fill="#E2E8F0">Detokenizer</text>
+<g transform="translate(0,180)"><rect x="70" y="0" width="1820" height="62" rx="12" fill="#0F172A"/><text x="96" y="40" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="23" font-weight="bold" fill="#FFFFFF">阶段 A｜启动①：从命令行到主进程</text><text x="1864" y="39" text-anchor="end" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15" fill="#94A3B8">进程：主进程（python -m sglang.launch_server）</text></g>
+<g transform="translate(0,264)"><rect x="70" y="0" width="1820" height="371" rx="14" fill="#F1F5F9" stroke="#475569" stroke-width="1.5"/>
+<path d="M 70 14 A 14 14 0 0 1 84 0 H 1876 A 14 14 0 0 1 1890 14 V 46 H 70 Z" fill="#475569"/>
+<text x="92" y="30" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="20" font-weight="bold" fill="#FFFFFF">01｜__main__ 入口块</text>
+<text x="1870" y="29" text-anchor="end" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" fill="#E5E7EB">命令行  sglang/launch_server.py L79-86</text>
+<text x="96" y="75" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#6B7280">源码（真实代码节选，★ = 关键行，# ... = 省略无关分支）</text>
+<rect x="88" y="78" width="1784" height="176" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+<text x="96" y="96" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">if __name__ == "__main__":</text>
+<text x="96" y="117" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    warnings.warn("The program is still in development phase.")</text>
+<text x="96" y="138" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    load_plugins()                                   # 加载插件，注册自定义后端</text>
+<text x="96" y="159" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    server_args = prepare_server_args(sys.argv[1:]) # 解析命令行参数</text>
+<text x="96" y="180" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    try:</text>
+<text x="96" y="201" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#B91C1C" xml:space="preserve">        run_server(server_args)                      # ★ 进入启动主流程</text>
+<text x="96" y="222" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    finally:</text>
+<text x="96" y="243" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        kill_process_tree(os.getpid())               # 退出时杀掉全部子进程</text>
+<text x="96" y="277" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#475569" font-weight="bold">语法讲解（面向小白）</text>
+<text x="96" y="299" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ if __name__ == "__main__": 是 Python 固定套路：直接运行本文件时变量 __name__ 等于 "__main__"，条件成立；被别的文件 import 时不成立——保证启动代码只在直接运行时执行。</text>
+<text x="96" y="322" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ sys.argv 是命令行参数列表：argv[0] 是脚本名，[1:] 用切片“从下标 1 取到最后”去掉脚本名，只剩用户敲的参数。</text>
+<text x="96" y="345" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ try/finally：finally 里的代码无论中间是否抛异常都会执行，适合放收尾清理——这里保证退出时把 Scheduler / Detokenizer 子进程一并杀掉，不留僵尸进程。</text></g>
+<g transform="translate(0,635)"><line x1="130" y1="0" x2="130" y2="44" stroke="#64748B" stroke-width="3"/><path d="M 122 42 L 138 42 L 130 55 Z" fill="#64748B"/><text x="152" y="34" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14.5" fill="#475569" font-style="italic">调用 run_server()</text></g>
+<g transform="translate(0,691)"><rect x="70" y="0" width="1820" height="350" rx="14" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.5"/>
+<path d="M 70 14 A 14 14 0 0 1 84 0 H 1876 A 14 14 0 0 1 1890 14 V 46 H 70 Z" fill="#2563EB"/>
+<text x="92" y="30" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="20" font-weight="bold" fill="#FFFFFF">02｜prepare_server_args</text>
+<text x="1870" y="29" text-anchor="end" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" fill="#E5E7EB">主进程  srt/server_args.py L668</text>
+<text x="96" y="75" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#6B7280">源码（真实代码节选，★ = 关键行，# ... = 省略无关分支）</text>
+<rect x="88" y="78" width="1784" height="155" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+<text x="96" y="96" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">def prepare_server_args(argv: List[str]) -&gt; ServerArgs:</text>
+<text x="96" y="117" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    parser = argparse.ArgumentParser(prog="sglang serve")  # 1. 建解析器</text>
+<text x="96" y="138" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    ServerArgs.add_cli_args(parser)                        # 2. 声明所有参数</text>
+<text x="96" y="159" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    raw_args = parser.parse_args(argv)                     # 3. 解析 argv</text>
+<text x="96" y="180" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    logging.basicConfig(level=..., format=...)             # 初始化日志</text>
+<text x="96" y="201" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    server_args = ServerArgs.from_cli_args(raw_args)       # 4. 转成配置对象</text>
+<text x="96" y="222" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    return redact_watermark_command_line(server_args)</text>
+<text x="96" y="256" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#2563EB" font-weight="bold">语法讲解（面向小白）</text>
+<text x="96" y="278" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ def 函数名(参数: 类型) -&gt; 返回类型：函数定义，-&gt; 后面是返回值类型标注（仅提示，不强制）。</text>
+<text x="96" y="301" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ argparse 是 Python 标准库命令行解析器，三步走：建解析器 → 声明参数 → parse 解析。用户敲的 --enable-lmcache、--model-path 等就变成了 raw_args 对象的属性。</text>
+<text x="96" y="324" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ ServerArgs 是一个大配置类（dataclass）：所有启动参数都挂在它身上，后续整条启动链都靠传递这个对象。</text></g>
+<g transform="translate(0,1041)"><line x1="130" y1="0" x2="130" y2="44" stroke="#64748B" stroke-width="3"/><path d="M 122 42 L 138 42 L 130 55 Z" fill="#64748B"/><text x="152" y="34" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14.5" fill="#475569" font-style="italic">调用 launch_server()（默认分支）</text></g>
+<g transform="translate(0,1097)"><rect x="70" y="0" width="1820" height="369" rx="14" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.5"/>
+<path d="M 70 14 A 14 14 0 0 1 84 0 H 1876 A 14 14 0 0 1 1890 14 V 46 H 70 Z" fill="#2563EB"/>
+<text x="92" y="30" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="20" font-weight="bold" fill="#FFFFFF">03｜run_server</text>
+<text x="1870" y="29" text-anchor="end" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" fill="#E5E7EB">主进程  sglang/launch_server.py L18</text>
+<text x="96" y="75" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#6B7280">源码（真实代码节选，★ = 关键行，# ... = 省略无关分支）</text>
+<rect x="88" y="78" width="1784" height="197" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+<text x="96" y="96" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">def run_server(server_args: ServerArgs, *args, **kwargs):</text>
+<text x="96" y="117" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    if server_args.encoder_only:          # 分支略</text>
+<text x="96" y="138" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        launch_encoder_server(server_args, *args, **kwargs)</text>
+<text x="96" y="159" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    elif server_args.smg_grpc_mode:       # 分支略</text>
+<text x="96" y="180" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        run_grpc_server(server_args, *args, **kwargs)</text>
+<text x="96" y="201" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    elif server_args.use_ray:             # 分支略</text>
+<text x="96" y="222" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        run_ray_server(server_args, *args, **kwargs)</text>
+<text x="96" y="243" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    else:</text>
+<text x="96" y="264" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#B91C1C" xml:space="preserve">        launch_server(server_args, *args, **kwargs)   # ★ 默认分支：HTTP 服务</text>
+<text x="96" y="298" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#2563EB" font-weight="bold">语法讲解（面向小白）</text>
+<text x="96" y="320" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ if / elif / else 多分支判断：从上往下逐个检查条件，命中一个就执行，后面的不再看。不加特殊参数就走最后的 else。</text>
+<text x="96" y="343" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ 形参里的 *args 和 **kwargs 是“收集参数”：*args 把多出来的位置参数收成元组，**kwargs 把关键字参数收成字典；这里收完立刻原样转发给下一层，相当于“我不管参数是什么，帮你传下去”。</text></g>
+<g transform="translate(0,1466)"><line x1="130" y1="0" x2="130" y2="44" stroke="#64748B" stroke-width="3"/><path d="M 122 42 L 138 42 L 130 55 Z" fill="#64748B"/><text x="152" y="34" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14.5" fill="#475569" font-style="italic">调用 http_server.launch_server()</text></g>
+<g transform="translate(0,1522)"><rect x="70" y="0" width="1820" height="348" rx="14" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.5"/>
+<path d="M 70 14 A 14 14 0 0 1 84 0 H 1876 A 14 14 0 0 1 1890 14 V 46 H 70 Z" fill="#2563EB"/>
+<text x="92" y="30" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="20" font-weight="bold" fill="#FFFFFF">04｜launch_server</text>
+<text x="1870" y="29" text-anchor="end" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" fill="#E5E7EB">主进程  srt/entrypoints/http_server.py L3125</text>
+<text x="96" y="75" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#6B7280">源码（真实代码节选，★ = 关键行，# ... = 省略无关分支）</text>
+<rect x="88" y="78" width="1784" height="176" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+<text x="96" y="96" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">def launch_server(server_args, ...):</text>
+<text x="96" y="117" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#6B7280" xml:space="preserve">    # ★ 第 1 步：拉起全部子进程。等号右边返回 6 个值的元组，</text>
+<text x="96" y="138" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#6B7280" xml:space="preserve">    #   左边用括号一次接收 6 个变量——这叫“元组解包”。</text>
+<text x="96" y="159" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    (tokenizer_manager, template_manager, port_args,</text>
+<text x="96" y="180" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">     scheduler_init_result, subprocess_watchdog,</text>
+<text x="96" y="201" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">     _weight_cache_daemon_procs) = Engine._launch_subprocesses(server_args, ...)</text>
+<text x="96" y="222" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#6B7280" xml:space="preserve">    # ★ 第 2 步：子进程就绪后启动 HTTP 服务（阻塞在这里，不再返回）</text>
+<text x="96" y="243" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    _setup_and_run_http_server(server_args, tokenizer_manager, ...)</text>
+<text x="96" y="277" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#2563EB" font-weight="bold">语法讲解（面向小白）</text>
+<text x="96" y="299" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ 元组解包：右边函数返回 (a, b, c, ...) 一组值，左边用同样数量的变量名一次接住，顺序一一对应。括号没闭合前可以随意换行。</text>
+<text x="96" y="322" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ 这个函数只有两步，却是整个启动链的“腰”：第 1 步把三个进程的骨架搭好，第 2 步开始对外服务。</text></g>
+<g transform="translate(0,1870)"><line x1="130" y1="0" x2="130" y2="44" stroke="#64748B" stroke-width="3"/><path d="M 122 42 L 138 42 L 130 55 Z" fill="#64748B"/><text x="152" y="34" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14.5" fill="#475569" font-style="italic">调用 Engine._launch_subprocesses()</text></g>
+<g transform="translate(0,1926)"><rect x="70" y="0" width="1820" height="541" rx="14" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.5"/>
+<path d="M 70 14 A 14 14 0 0 1 84 0 H 1876 A 14 14 0 0 1 1890 14 V 46 H 70 Z" fill="#2563EB"/>
+<text x="92" y="30" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="20" font-weight="bold" fill="#FFFFFF">05｜Engine._launch_subprocesses</text>
+<text x="1870" y="29" text-anchor="end" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" fill="#E5E7EB">主进程  srt/entrypoints/engine.py L1129</text>
+<text x="96" y="75" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#6B7280">源码（真实代码节选，★ = 关键行，# ... = 省略无关分支）</text>
+<rect x="88" y="78" width="1784" height="323" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+<text x="96" y="96" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">@classmethod                                   # 类方法：不用创建实例就能调用</text>
+<text x="96" y="117" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">def _launch_subprocesses(cls, server_args, ...):</text>
+<text x="96" y="138" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    configure_logger(server_args)              # 配置日志</text>
+<text x="96" y="159" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    server_args.resolve_once()                 # 配置“定型”（冲突检查、默认值）</text>
+<text x="96" y="180" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    port_args = PortArgs.init_new(server_args) # 分配三条 ipc:// 邮箱地址</text>
+<text x="96" y="201" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    scheduler_init_result, scheduler_procs = \</text>
+<text x="96" y="222" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#B91C1C" xml:space="preserve">        cls._launch_scheduler_processes(...)   # ★ 拉起 Scheduler 子进程</text>
+<text x="96" y="243" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    detoken_procs, detoken_names = \</text>
+<text x="96" y="264" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#B91C1C" xml:space="preserve">        cls._launch_detokenizer_subprocesses(...)  # ★ 拉起 Detokenizer 子进程</text>
+<text x="96" y="285" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    tokenizer_manager, template_manager = \</text>
+<text x="96" y="306" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        init_tokenizer_manager_func(server_args, port_args)  # 建分词管理器</text>
+<text x="96" y="327" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#B91C1C" xml:space="preserve">    scheduler_init_result.wait_for_ready()     # ★ 阻塞：等模型加载完成</text>
+<text x="96" y="348" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    subprocess_watchdog = SubprocessWatchdog(...)</text>
+<text x="96" y="369" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    return (tokenizer_manager, template_manager, port_args,</text>
+<text x="96" y="390" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">            scheduler_init_result, subprocess_watchdog, ...)</text>
+<text x="96" y="424" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#2563EB" font-weight="bold">语法讲解（面向小白）</text>
+<text x="96" y="446" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ @classmethod 叫“类方法装饰器”：加了它，方法第一个参数是 cls（类本身）而不是 self（实例），可以直接 Engine._launch_subprocesses(...) 调用，不用先创建对象。</text>
+<text x="96" y="469" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ 行尾的反斜杠 \ 是“续行符”：告诉 Python 这行没写完，下一行还是同一条语句（和括号内换行效果一样）。</text>
+<text x="96" y="492" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ PortArgs.init_new 生成三个 ZMQ 地址（uuid 命名，形如 ipc://xxxx）。ipc:// 表示本机进程间通信，不走网卡——这就是三个进程互发消息的“邮箱地址”。</text>
+<text x="96" y="515" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ wait_for_ready() 是阻塞调用：站在原地等，直到 Scheduler 子进程通过管道发来“我加载好了”。启动阶段阻塞没关系。</text></g>
+<g transform="translate(0,2467)"><line x1="130" y1="0" x2="130" y2="44" stroke="#64748B" stroke-width="3"/><path d="M 122 42 L 138 42 L 130 55 Z" fill="#64748B"/><text x="152" y="34" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14.5" fill="#475569" font-style="italic">内部调用 _launch_scheduler_processes()</text></g>
+<g transform="translate(0,2523)"><rect x="70" y="0" width="1820" height="415" rx="14" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.5"/>
+<path d="M 70 14 A 14 14 0 0 1 84 0 H 1876 A 14 14 0 0 1 1890 14 V 46 H 70 Z" fill="#2563EB"/>
+<text x="92" y="30" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="20" font-weight="bold" fill="#FFFFFF">06｜Engine._launch_scheduler_processes</text>
+<text x="1870" y="29" text-anchor="end" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" fill="#E5E7EB">主进程  srt/entrypoints/engine.py L894</text>
+<text x="96" y="75" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#6B7280">源码（真实代码节选，★ = 关键行，# ... = 省略无关分支）</text>
+<rect x="88" y="78" width="1784" height="197" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+<text x="96" y="96" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">for pp_rank in pp_rank_range:            # 流水线并行（单实例只循环 1 次）</text>
+<text x="96" y="117" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    for tp_rank in tp_rank_range:        # 张量并行（单卡只循环 1 次）</text>
+<text x="96" y="138" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        reader, writer = mp.Pipe(duplex=False)   # 建一根父子进程间“管道”</text>
+<text x="96" y="159" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        proc = mp.Process(                       # 创建进程对象（此时尚未启动）</text>
+<text x="96" y="180" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">            target=run_scheduler_process,        # 子进程里要执行的函数</text>
+<text x="96" y="201" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">            args=(server_args, port_args, gpu_id, tp_rank, pp_rank, None, writer),</text>
+<text x="96" y="222" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        )</text>
+<text x="96" y="243" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#B91C1C" xml:space="preserve">        proc.start()                             # ★ 真正创建子进程！</text>
+<text x="96" y="264" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        scheduler_procs.append(proc)             # 记下句柄，退出时统一回收</text>
+<text x="96" y="298" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#2563EB" font-weight="bold">语法讲解（面向小白）</text>
+<text x="96" y="320" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ multiprocessing（简写 mp）是 Python 标准库的多进程模块。mp.Process(target=函数, args=参数元组) 只是“创建一张任务单”，proc.start() 才真正创建新进程，让 target 函数在新进程里从第一行跑起。</text>
+<text x="96" y="343" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ 新进程有独立内存空间，主进程的变量它一概看不到——所以进程之间只能“发消息”（ZMQ ipc / 管道），不能直接传对象。这是理解整个架构的关键。</text>
+<text x="96" y="366" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ mp.Pipe(duplex=False) 建一根单向管道：writer 写、reader 读。这里让子进程把“我准备好了”的信号发回父进程。</text>
+<text x="96" y="389" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ 双重 for 循环：pp_rank 是流水线并行的“段号”，tp_rank 是张量并行的“卡号”。单卡单实例两个范围都只有 0，循环体只执行 1 次。</text></g>
+<g transform="translate(0,2938)"><line x1="130" y1="0" x2="130" y2="44" stroke="#64748B" stroke-width="3"/><path d="M 122 42 L 138 42 L 130 55 Z" fill="#64748B"/><text x="152" y="34" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14.5" fill="#475569" font-style="italic">proc.start() → 子进程开始执行 run_scheduler_process（进入阶段 B）</text></g>
+<g transform="translate(0,3010)"><rect x="70" y="0" width="1820" height="62" rx="12" fill="#0F172A"/><text x="96" y="40" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="23" font-weight="bold" fill="#FFFFFF">阶段 B｜启动②：三个进程各自就位</text><text x="1864" y="39" text-anchor="end" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15" fill="#94A3B8">进程：Scheduler 子进程 + Detokenizer 子进程</text></g>
+<g transform="translate(0,3094)"><rect x="70" y="0" width="1820" height="415" rx="14" fill="#ECFDF5" stroke="#059669" stroke-width="1.5"/>
+<path d="M 70 14 A 14 14 0 0 1 84 0 H 1876 A 14 14 0 0 1 1890 14 V 46 H 70 Z" fill="#059669"/>
+<text x="92" y="30" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="20" font-weight="bold" fill="#FFFFFF">07｜run_scheduler_process</text>
+<text x="1870" y="29" text-anchor="end" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" fill="#E5E7EB">Scheduler 子进程  srt/managers/scheduler.py L6310</text>
+<text x="96" y="75" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#6B7280">源码（真实代码节选，★ = 关键行，# ... = 省略无关分支）</text>
+<rect x="88" y="78" width="1784" height="197" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+<text x="96" y="96" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">def run_scheduler_process(server_args, port_args, gpu_id, tp_rank,</text>
+<text x="96" y="117" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">                         pp_rank, dp_rank, pipe_writer):</text>
+<text x="96" y="138" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    load_plugins()</text>
+<text x="96" y="159" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    publish(server_args, role="scheduler", ranks=...)      # 登记自己的角色</text>
+<text x="96" y="180" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    configure_scheduler_process(server_args, gpu_id)       # 日志、显存策略</text>
+<text x="96" y="201" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    parent_process = psutil.Process().parent()             # 记住“我爸是谁”</text>
+<text x="96" y="222" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#B91C1C" xml:space="preserve">    scheduler = Scheduler(server_args, port_args)          # ★ 构造调度器（重活）</text>
+<text x="96" y="243" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    pipe_writer.send(scheduler.get_init_info())            # 通过管道报“我好了”</text>
+<text x="96" y="264" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#B91C1C" xml:space="preserve">    scheduler.event_loop_overlap()                         # ★ 进入死循环（不再返回）</text>
+<text x="96" y="298" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#059669" font-weight="bold">语法讲解（面向小白）</text>
+<text x="96" y="320" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ 这就是上一张卡 mp.Process 的 target 指定的函数——子进程从它的第一行开始执行。</text>
+<text x="96" y="343" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ Scheduler(server_args, port_args) 是启动阶段最重的活：加载模型权重到 NPU、分配 KV cache 内存池、建好收发消息的 ZMQ 插座。MP 模式的“缓存树”也是在它内部被创建的（图5 展开）。</text>
+<text x="96" y="366" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ pipe_writer.send(...)：往父进程建的管道里写一条消息。父进程那边卡在 wait_for_ready()，收到消息才继续——这就是父子进程的“握手”。</text>
+<text x="96" y="389" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ event_loop_overlap() 是死循环：只要服务不停就永远转下去（收请求 → 组批 → 前向 → 返回结果）。启动链到此结束，后面进入“请求链”。</text></g>
+<g transform="translate(0,3509)"><line x1="130" y1="0" x2="130" y2="44" stroke="#64748B" stroke-width="3"/><path d="M 122 42 L 138 42 L 130 55 Z" fill="#64748B"/><text x="152" y="34" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14.5" fill="#475569" font-style="italic">Scheduler.__init__ 内部调用 init_ipc_channels()</text></g>
+<g transform="translate(0,3565)"><rect x="70" y="0" width="1820" height="329" rx="14" fill="#ECFDF5" stroke="#059669" stroke-width="1.5"/>
+<path d="M 70 14 A 14 14 0 0 1 84 0 H 1876 A 14 14 0 0 1 1890 14 V 46 H 70 Z" fill="#059669"/>
+<text x="92" y="30" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="20" font-weight="bold" fill="#FFFFFF">08｜Scheduler.init_ipc_channels</text>
+<text x="1870" y="29" text-anchor="end" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" fill="#E5E7EB">Scheduler 子进程  srt/managers/scheduler.py L815</text>
+<text x="96" y="75" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#6B7280">源码（真实代码节选，★ = 关键行，# ... = 省略无关分支）</text>
+<rect x="88" y="78" width="1784" height="134" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+<text x="96" y="96" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">def init_ipc_channels(self, port_args: PortArgs):</text>
+<text x="96" y="117" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    self.ipc_channels = SchedulerIpcChannels.create(</text>
+<text x="96" y="138" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        port_args=port_args, is_rank_zero=self.attn_tp_rank == 0)</text>
+<text x="96" y="159" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    if not self.attn_tp_rank == 0:      # 只有 0 号进程负责收主进程消息</text>
+<text x="96" y="180" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        return</text>
+<text x="96" y="201" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    self.recv_from_tokenizer = self.ipc_channels.recv_from_tokenizer  # PULL 收件口</text>
+<text x="96" y="235" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#059669" font-weight="bold">语法讲解（面向小白）</text>
+<text x="96" y="257" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ 方法（定义在 class 里的函数）第一个参数固定是 self，代表“当前这个对象自己”。self.xxx = ... 是给对象挂属性，别的方法也能用。</text>
+<text x="96" y="280" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ PULL 是 ZMQ 的一种插座类型，专门“收消息”；对面主进程用的是 PUSH（专门“发消息”）。PUSH/PULL 一一配对，就像寄信人和收件人。</text>
+<text x="96" y="303" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ 多卡场景下只有 0 号进程从主进程收消息，再转发给其他 rank，避免同一条消息被重复处理。</text></g>
+<g transform="translate(0,3894)"><line x1="130" y1="0" x2="130" y2="44" stroke="#64748B" stroke-width="3"/><path d="M 122 42 L 138 42 L 130 55 Z" fill="#64748B"/><text x="152" y="34" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14.5" fill="#475569" font-style="italic">同时，另一个子进程也在启动</text></g>
+<g transform="translate(0,3950)"><rect x="70" y="0" width="1820" height="287" rx="14" fill="#FFF7ED" stroke="#D97706" stroke-width="1.5"/>
+<path d="M 70 14 A 14 14 0 0 1 84 0 H 1876 A 14 14 0 0 1 1890 14 V 46 H 70 Z" fill="#D97706"/>
+<text x="92" y="30" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="20" font-weight="bold" fill="#FFFFFF">09｜run_detokenizer_process</text>
+<text x="1870" y="29" text-anchor="end" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" fill="#E5E7EB">Detokenizer 子进程  srt/managers/detokenizer_manager.py L545</text>
+<text x="96" y="75" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#6B7280">源码（真实代码节选，★ = 关键行，# ... = 省略无关分支）</text>
+<rect x="88" y="78" width="1784" height="92" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+<text x="96" y="96" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">def run_detokenizer_process(server_args, port_args, ...):</text>
+<text x="96" y="117" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    kill_itself_when_parent_died()                    # 父进程死了我也自杀</text>
+<text x="96" y="138" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    setproctitle.setproctitle("sglang::detokenizer")  # 改进程名（方便 ps 查看）</text>
+<text x="96" y="159" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#B91C1C" xml:space="preserve">    DetokenizerManager(server_args, port_args).event_loop()  # ★ 建管理器 + 死循环</text>
+<text x="96" y="193" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#D97706" font-weight="bold">语法讲解（面向小白）</text>
+<text x="96" y="215" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ 同样是 mp.Process 拉起的子进程入口。它的工作单一：把 Scheduler 算出来的“数字 token”翻译回“文字”。</text>
+<text x="96" y="238" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ kill_itself_when_parent_died()：给子进程上一道保险——父进程意外退出时，子进程自己跟着退出，不变孤儿进程占资源。</text>
+<text x="96" y="261" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ DetokenizerManager(...).event_loop()：先创建对象再立刻调用它的方法，连着写不用中间变量，Python 里很常见。</text></g>
+<g transform="translate(0,4237)"><line x1="130" y1="0" x2="130" y2="44" stroke="#64748B" stroke-width="3"/><path d="M 122 42 L 138 42 L 130 55 Z" fill="#64748B"/><text x="152" y="34" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14.5" fill="#475569" font-style="italic">内部调用 init_ipc_channels()</text></g>
+<g transform="translate(0,4293)"><rect x="70" y="0" width="1820" height="306" rx="14" fill="#FFF7ED" stroke="#D97706" stroke-width="1.5"/>
+<path d="M 70 14 A 14 14 0 0 1 84 0 H 1876 A 14 14 0 0 1 1890 14 V 46 H 70 Z" fill="#D97706"/>
+<text x="92" y="30" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="20" font-weight="bold" fill="#FFFFFF">10｜DetokenizerManager.init_ipc_channels</text>
+<text x="1870" y="29" text-anchor="end" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" fill="#E5E7EB">Detokenizer 子进程  srt/managers/detokenizer_manager.py L124</text>
+<text x="96" y="75" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#6B7280">源码（真实代码节选，★ = 关键行，# ... = 省略无关分支）</text>
+<rect x="88" y="78" width="1784" height="134" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+<text x="96" y="96" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">def init_ipc_channels(self, port_args, server_args):</text>
+<text x="96" y="117" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    context = zmq.Context(2)                 # ZMQ 上下文（同步版，本进程不用 asyncio）</text>
+<text x="96" y="138" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    self.recv_from_scheduler = get_zmq_socket(</text>
+<text x="96" y="159" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        context, zmq.PULL, port_args.detokenizer_ipc_name, True)    # 收 Scheduler</text>
+<text x="96" y="180" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    self.send_to_tokenizer = get_zmq_socket(</text>
+<text x="96" y="201" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        context, zmq.PUSH, port_args.tokenizer_ipc_name, False)     # 发主进程</text>
+<text x="96" y="235" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#D97706" font-weight="bold">语法讲解（面向小白）</text>
+<text x="96" y="257" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ 一个进程可以同时有多个 ZMQ 插座：这里建了两个——一个 PULL 收 Scheduler 的结果，一个 PUSH 把翻译好的文字发给主进程。三个进程就是靠这些插座串成流水线的。</text>
+<text x="96" y="280" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ zmq.Context(2) 的 2 是版本参数，照写即可。同步版 Context 收发会阻塞等消息，对 Detokenizer 正合适（没消息就睡觉）。</text></g>
+<g transform="translate(0,4599)"><line x1="130" y1="0" x2="130" y2="44" stroke="#64748B" stroke-width="3"/><path d="M 122 42 L 138 42 L 130 55 Z" fill="#64748B"/><text x="152" y="34" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14.5" fill="#475569" font-style="italic">回到主进程：wait_for_ready() 返回，继续启动收尾</text></g>
+<g transform="translate(0,4671)"><rect x="70" y="0" width="1820" height="62" rx="12" fill="#0F172A"/><text x="96" y="40" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="23" font-weight="bold" fill="#FFFFFF">阶段 C｜启动③：HTTP 服务开始监听</text><text x="1864" y="39" text-anchor="end" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15" fill="#94A3B8">进程：主进程</text></g>
+<g transform="translate(0,4755)"><rect x="70" y="0" width="1820" height="369" rx="14" fill="#ECFEFF" stroke="#0891B2" stroke-width="1.5"/>
+<path d="M 70 14 A 14 14 0 0 1 84 0 H 1876 A 14 14 0 0 1 1890 14 V 46 H 70 Z" fill="#0891B2"/>
+<text x="92" y="30" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="20" font-weight="bold" fill="#FFFFFF">11｜_setup_and_run_http_server</text>
+<text x="1870" y="29" text-anchor="end" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" fill="#E5E7EB">主进程  srt/entrypoints/http_server.py L2841</text>
+<text x="96" y="75" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#6B7280">源码（真实代码节选，★ = 关键行，# ... = 省略无关分支）</text>
+<rect x="88" y="78" width="1784" height="197" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+<text x="96" y="96" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">def _setup_and_run_http_server(server_args, tokenizer_manager, ...):</text>
+<text x="96" y="117" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    set_global_state(_GlobalState(tokenizer_manager=tokenizer_manager, ...))</text>
+<text x="96" y="138" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    app.is_single_tokenizer_mode = True      # app.state：FastAPI 的“全局储物柜”</text>
+<text x="96" y="159" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    app.server_args = server_args</text>
+<text x="96" y="180" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    app.tokenizer_manager = tokenizer_manager        # 把管理器存进 app</text>
+<text x="96" y="201" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#6B7280" xml:space="preserve">    # ... 注册中间件、健康检查等 ...</text>
+<text x="96" y="222" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    config = uvicorn.Config(app, host=..., port=..., timeout_keep_alive=5)</text>
+<text x="96" y="243" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    server = uvicorn.Server(config)</text>
+<text x="96" y="264" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#B91C1C" xml:space="preserve">    server.run()                            # ★ 阻塞：开始监听 HTTP 端口</text>
+<text x="96" y="298" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#0891B2" font-weight="bold">语法讲解（面向小白）</text>
+<text x="96" y="320" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ app 是 FastAPI 应用对象。app.tokenizer_manager = ... 把对象“挂”在 app 上存起来——后面处理请求的函数都能通过 raw_request.app.tokenizer_manager 取用，相当于全局储物柜。</text>
+<text x="96" y="343" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ uvicorn 是真正“听端口”的 Web 服务器：server.run() 之后，curl 访问 http://IP:端口/ 就会进入下一阶段（请求链）。它同样是阻塞的，进程从这里开始“永远在线”。</text></g>
+<g transform="translate(0,5124)"><line x1="130" y1="0" x2="130" y2="44" stroke="#64748B" stroke-width="3"/><path d="M 122 42 L 138 42 L 130 55 Z" fill="#64748B"/><text x="152" y="34" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14.5" fill="#475569" font-style="italic">收到 curl 的 POST /v1/chat/completions（请求链开始）</text></g>
+<g transform="translate(0,5196)"><rect x="70" y="0" width="1820" height="62" rx="12" fill="#0F172A"/><text x="96" y="40" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="23" font-weight="bold" fill="#FFFFFF">阶段 D｜请求入口：HTTP → 4 层转发（之前图里被合并的部分，这里逐层展开）</text><text x="1864" y="39" text-anchor="end" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15" fill="#94A3B8">进程：主进程</text></g>
+<g transform="translate(0,5280)"><rect x="70" y="0" width="1820" height="350" rx="14" fill="#ECFEFF" stroke="#0891B2" stroke-width="1.5"/>
+<path d="M 70 14 A 14 14 0 0 1 84 0 H 1876 A 14 14 0 0 1 1890 14 V 46 H 70 Z" fill="#0891B2"/>
+<text x="92" y="30" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="20" font-weight="bold" fill="#FFFFFF">12｜openai_v1_chat_completions</text>
+<text x="1870" y="29" text-anchor="end" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" fill="#E5E7EB">主进程  srt/entrypoints/http_server.py L1871</text>
+<text x="96" y="75" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#6B7280">源码（真实代码节选，★ = 关键行，# ... = 省略无关分支）</text>
+<rect x="88" y="78" width="1784" height="155" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+<text x="96" y="96" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">@app.post("/v1/chat/completions", dependencies=[Depends(validate_json_request)])</text>
+<text x="96" y="117" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">async def openai_v1_chat_completions(request: ChatCompletionRequest,</text>
+<text x="96" y="138" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">                                      raw_request: Request):</text>
+<text x="96" y="159" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    """OpenAI-compatible chat completion endpoint."""</text>
+<text x="96" y="180" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    return model_json_response(</text>
+<text x="96" y="201" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        await raw_request.app.state.openai_serving_chat.handle_request(request, raw_request)</text>
+<text x="96" y="222" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    )</text>
+<text x="96" y="256" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#0891B2" font-weight="bold">语法讲解（面向小白）</text>
+<text x="96" y="278" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ @app.post("/v1/chat/completions") 是“路由装饰器”：把 URL 和下面的函数绑定。有人 POST 这个地址，FastAPI 就自动调用这个函数。</text>
+<text x="96" y="301" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ async def 定义“协程函数”，await 表示“等它完成再往下走”。HTTP 服务要同时应付很多请求，async 保证等磁盘/网络时不堵塞别人。</text>
+<text x="96" y="324" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ 注意！这个函数里没有 generate_request。它只做一件事：把请求转包给 app.state 里存着的 openai_serving_chat 对象的 handle_request 方法（第 2 层）。generate_request 要到第 4 层 _generate_chat_stream 里才被调用。</text></g>
+<g transform="translate(0,5630)"><line x1="130" y1="0" x2="130" y2="44" stroke="#64748B" stroke-width="3"/><path d="M 122 42 L 138 42 L 130 55 Z" fill="#64748B"/><text x="152" y="34" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14.5" fill="#475569" font-style="italic">第 1 层 → 调用 handle_request()（第 2 层）</text></g>
+<g transform="translate(0,5686)"><rect x="70" y="0" width="1820" height="497" rx="14" fill="#ECFEFF" stroke="#0891B2" stroke-width="1.5"/>
+<path d="M 70 14 A 14 14 0 0 1 84 0 H 1876 A 14 14 0 0 1 1890 14 V 46 H 70 Z" fill="#0891B2"/>
+<text x="92" y="30" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="20" font-weight="bold" fill="#FFFFFF">13｜OpenAIServingChat.handle_request</text>
+<text x="1870" y="29" text-anchor="end" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" fill="#E5E7EB">主进程  srt/entrypoints/openai/serving_base.py L80</text>
+<text x="96" y="75" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#6B7280">源码（真实代码节选，★ = 关键行，# ... = 省略无关分支）</text>
+<rect x="88" y="78" width="1784" height="302" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+<text x="96" y="96" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">async def handle_request(self, request, raw_request):</text>
+<text x="96" y="117" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    received_time = monotonic_time()</text>
+<text x="96" y="138" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    error_msg = self._validate_request(request)          # 1. 校验请求合法性</text>
+<text x="96" y="159" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    if error_msg:</text>
+<text x="96" y="180" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        return self.create_error_response(error_msg)      # 不合法 → 直接回错误</text>
+<text x="96" y="201" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    loop = asyncio.get_running_loop()</text>
+<text x="96" y="222" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    adapted_request, processed_request = await loop.run_in_executor(</text>
+<text x="96" y="243" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        None, self._convert_to_internal_request, request, raw_request)  # 2. 转内部格式</text>
+<text x="96" y="264" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    if hasattr(request, "stream") and request.stream:    # 3. 按是否流式分流</text>
+<text x="96" y="285" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        return await self._handle_streaming_request(adapted_request,</text>
+<text x="96" y="306" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">                                              processed_request, raw_request)</text>
+<text x="96" y="327" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    else:</text>
+<text x="96" y="348" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        return await self._handle_non_streaming_request(adapted_request,</text>
+<text x="96" y="369" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">                                                processed_request, raw_request)</text>
+<text x="96" y="403" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#0891B2" font-weight="bold">语法讲解（面向小白）</text>
+<text x="96" y="425" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ 这就是第 1 层调用的 handle_request。它定义在 OpenAIServingChat 的父类里（所以在 serving_chat.py 里搜不到它的函数体）。</text>
+<text x="96" y="448" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ run_in_executor(None, 函数, 参数...)：把一个普通函数丢进“线程池”执行，返回可 await 的结果。分词是 CPU 密集活，放线程池里跑才不会堵住主线程的 async 事件循环。</text>
+<text x="96" y="471" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ hasattr(对象, "stream") 判断对象有没有 stream 属性；request.stream 为 True 表示客户端要“打字机效果”（流式）。curl 里 "stream": true 走上面分支。</text></g>
+<g transform="translate(0,6183)"><line x1="130" y1="0" x2="130" y2="44" stroke="#64748B" stroke-width="3"/><path d="M 122 42 L 138 42 L 130 55 Z" fill="#64748B"/><text x="152" y="34" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14.5" fill="#475569" font-style="italic">第 2 层 → 调用 _handle_streaming_request()（第 3 层）</text></g>
+<g transform="translate(0,6239)"><rect x="70" y="0" width="1820" height="478" rx="14" fill="#ECFEFF" stroke="#0891B2" stroke-width="1.5"/>
+<path d="M 70 14 A 14 14 0 0 1 84 0 H 1876 A 14 14 0 0 1 1890 14 V 46 H 70 Z" fill="#0891B2"/>
+<text x="92" y="30" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="20" font-weight="bold" fill="#FFFFFF">14｜_handle_streaming_request</text>
+<text x="1870" y="29" text-anchor="end" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" fill="#E5E7EB">主进程  srt/entrypoints/openai/serving_chat.py L2413</text>
+<text x="96" y="75" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#6B7280">源码（真实代码节选，★ = 关键行，# ... = 省略无关分支）</text>
+<rect x="88" y="78" width="1784" height="260" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+<text x="96" y="96" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">async def _handle_streaming_request(self, adapted_request, request, raw_request):</text>
+<text x="96" y="117" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    generator = self._generate_chat_stream(adapted_request, request, raw_request)</text>
+<text x="96" y="138" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    try:</text>
+<text x="96" y="159" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#B91C1C" xml:space="preserve">        first_chunk = await generator.__anext__()   # ★ 先强制取出第一块</text>
+<text x="96" y="180" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    except ValueError as e:                         # 出错 → 还没发 200，可回错误</text>
+<text x="96" y="201" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        return self.create_error_response(str(e))</text>
+<text x="96" y="222" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    async def prepend_first_chunk():                # 定义一个“补第一块”的小生成器</text>
+<text x="96" y="243" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        yield first_chunk</text>
+<text x="96" y="264" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        async for chunk in generator:</text>
+<text x="96" y="285" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">            yield chunk</text>
+<text x="96" y="306" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#B91C1C" xml:space="preserve">    return StreamingResponse(prepend_first_chunk(),     # ★ SSE 流式响应</text>
+<text x="96" y="327" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">                             media_type="text/event-stream", background=...)</text>
+<text x="96" y="361" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#0891B2" font-weight="bold">语法讲解（面向小白）</text>
+<text x="96" y="383" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ 第 1 行只是“拿到生成器对象”，函数体一行都没执行——生成器是“惰性”的，被取值才跑。</text>
+<text x="96" y="406" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ await generator.__anext__()：手动从异步生成器取第一块。为什么先取？如果请求有错（比如模型不存在），错误在生成第一块时就会抛出；此时 HTTP 还没回 200，可以体面地返回错误 JSON。</text>
+<text x="96" y="429" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ async def prepend_first_chunk() 是“函数里再定义一个函数”。它先把刚才取走的第一块 yield 出去，再继续转发后面的块——第一块已被消耗，要补回去。</text>
+<text x="96" y="452" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ StreamingResponse 包装生成器后，每 yield 一块就往网线写一段；media_type="text/event-stream" 是 SSE（服务器推送）的标准格式，curl 就能一段一段收到。</text></g>
+<g transform="translate(0,6717)"><line x1="130" y1="0" x2="130" y2="44" stroke="#64748B" stroke-width="3"/><path d="M 122 42 L 138 42 L 130 55 Z" fill="#64748B"/><text x="152" y="34" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14.5" fill="#475569" font-style="italic">第 3 层 → 调用 _generate_chat_stream()（第 4 层，generate_request 就在里面）</text></g>
+<g transform="translate(0,6773)"><rect x="70" y="0" width="1820" height="415" rx="14" fill="#ECFEFF" stroke="#0891B2" stroke-width="1.5"/>
+<path d="M 70 14 A 14 14 0 0 1 84 0 H 1876 A 14 14 0 0 1 1890 14 V 46 H 70 Z" fill="#0891B2"/>
+<text x="92" y="30" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="20" font-weight="bold" fill="#FFFFFF">15｜_generate_chat_stream</text>
+<text x="1870" y="29" text-anchor="end" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" fill="#E5E7EB">主进程  srt/entrypoints/openai/serving_chat.py L2440</text>
+<text x="96" y="75" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#6B7280">源码（真实代码节选，★ = 关键行，# ... = 省略无关分支）</text>
+<rect x="88" y="78" width="1784" height="197" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+<text x="96" y="96" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">async def _generate_chat_stream(self, adapted_request, request, raw_request):</text>
+<text x="96" y="117" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#6B7280" xml:space="preserve">    # ... 把 OpenAI 格式转成 SGLang 内部格式 ...</text>
+<text x="96" y="138" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    async for content in self.tokenizer_manager.generate_request(</text>
+<text x="96" y="159" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#B91C1C" xml:space="preserve">            adapted_request, raw_request):                     # ★ L2493 就是这里！</text>
+<text x="96" y="180" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        prompt_tokens = content["meta_info"].get("prompt_tokens", 0)</text>
+<text x="96" y="201" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        cached_tokens = content["meta_info"].get("cached_tokens", 0)   # LMCache 命中数</text>
+<text x="96" y="222" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#6B7280" xml:space="preserve">        # ... 把增量文本包成 OpenAI 格式的 chunk ...</text>
+<text x="96" y="243" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        yield f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n"   # SSE 一帧</text>
+<text x="96" y="264" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    yield "data: [DONE]\n\n"                        # 收尾帧</text>
+<text x="96" y="298" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#0891B2" font-weight="bold">语法讲解（面向小白）</text>
+<text x="96" y="320" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ async for：异步版 for 循环，每轮 await 取一片结果。generate_request 是“异步生成器”，每算出一个新 token 就 yield 一片，这里就收到一片。</text>
+<text x="96" y="343" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ 你要找的 generate_request 就在第 3 行：它作为 async for 的迭代对象出现，不是常见的 xxx = generate_request(...) 写法，所以扫代码时容易看漏。</text>
+<text x="96" y="366" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ content["meta_info"] 是字典（键值对）。.get("cached_tokens", 0) 意思是“有这个键就取值，没有就用 0”——比直接 ["cached_tokens"] 安全（缺键不崩）。cached_tokens 就是前缀缓存/LMCache 命中、跳过计算的 token 数。</text>
+<text x="96" y="389" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ yield 把每帧吐给上一层包装好的 StreamingResponse，最终写进网线，curl 那边就看到文字一段段冒出来。</text></g>
+<g transform="translate(0,7188)"><line x1="130" y1="0" x2="130" y2="44" stroke="#64748B" stroke-width="3"/><path d="M 122 42 L 138 42 L 130 55 Z" fill="#64748B"/><text x="152" y="34" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14.5" fill="#475569" font-style="italic">第 4 层 → 调用 tokenizer_manager.generate_request()（第 5 层）</text></g>
+<g transform="translate(0,7260)"><rect x="70" y="0" width="1820" height="62" rx="12" fill="#0F172A"/><text x="96" y="40" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="23" font-weight="bold" fill="#FFFFFF">阶段 E｜请求发送：主进程 → 调度器</text><text x="1864" y="39" text-anchor="end" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15" fill="#94A3B8">进程：主进程</text></g>
+<g transform="translate(0,7344)"><rect x="70" y="0" width="1820" height="306" rx="14" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.5"/>
+<path d="M 70 14 A 14 14 0 0 1 84 0 H 1876 A 14 14 0 0 1 1890 14 V 46 H 70 Z" fill="#2563EB"/>
+<text x="92" y="30" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="20" font-weight="bold" fill="#FFFFFF">16｜TokenizerManager.init_ipc_channels</text>
+<text x="1870" y="29" text-anchor="end" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" fill="#E5E7EB">主进程  srt/managers/tokenizer_manager.py L676</text>
+<text x="96" y="75" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#6B7280">源码（真实代码节选，★ = 关键行，# ... = 省略无关分支）</text>
+<rect x="88" y="78" width="1784" height="134" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+<text x="96" y="96" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">def init_ipc_channels(self, port_args):</text>
+<text x="96" y="117" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    context = zmq.asyncio.Context(2)             # 异步版 ZMQ 上下文</text>
+<text x="96" y="138" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    self.recv_from_detokenizer = get_zmq_socket(</text>
+<text x="96" y="159" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        context, zmq.PULL, port_args.tokenizer_ipc_name, False)   # 收 Detokenizer</text>
+<text x="96" y="180" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    self.send_to_scheduler = get_zmq_socket(</text>
+<text x="96" y="201" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        context, zmq.PUSH, port_args.scheduler_ipc_name, False)   # 发 Scheduler</text>
+<text x="96" y="235" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#2563EB" font-weight="bold">语法讲解（面向小白）</text>
+<text x="96" y="257" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ 主进程这边用 zmq.asyncio：异步版 ZMQ，收发都不阻塞事件循环（主进程要同时应付很多 HTTP 请求）。</text>
+<text x="96" y="280" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ 对比阶段 B：Scheduler 的 recv_from_tokenizer 是 PULL，这里的 send_to_scheduler 是 PUSH——同一对邮箱的两个端口，地址来自同一个 port_args。</text></g>
+<g transform="translate(0,7650)"><line x1="130" y1="0" x2="130" y2="44" stroke="#64748B" stroke-width="3"/><path d="M 122 42 L 138 42 L 130 55 Z" fill="#64748B"/><text x="152" y="34" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14.5" fill="#475569" font-style="italic">generate_request() 被调用</text></g>
+<g transform="translate(0,7706)"><rect x="70" y="0" width="1820" height="413" rx="14" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.5"/>
+<path d="M 70 14 A 14 14 0 0 1 84 0 H 1876 A 14 14 0 0 1 1890 14 V 46 H 70 Z" fill="#2563EB"/>
+<text x="92" y="30" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="20" font-weight="bold" fill="#FFFFFF">17｜TokenizerManager.generate_request</text>
+<text x="1870" y="29" text-anchor="end" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" fill="#E5E7EB">主进程  srt/managers/tokenizer_manager.py L895</text>
+<text x="96" y="75" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#6B7280">源码（真实代码节选，★ = 关键行，# ... = 省略无关分支）</text>
+<rect x="88" y="78" width="1784" height="218" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+<text x="96" y="96" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">async def generate_request(self, obj, request=None):</text>
+<text x="96" y="117" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    self._init_req_state(obj, request)       # 给这条请求登记状态（按 rid 编号）</text>
+<text x="96" y="138" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#6B7280" xml:space="preserve">    # ... 归一化参数、异常处理配置 ...</text>
+<text x="96" y="159" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    if obj.is_single:                        # 单条请求（batch=1 的常见情况）</text>
+<text x="96" y="180" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        tokenized_obj = await self._tokenize_one_request(obj)   # 1. 文字 → token id</text>
+<text x="96" y="201" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        await self._send_one_request(tokenized_obj)             # 2. 发给调度器</text>
+<text x="96" y="222" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        async for response in self._wait_one_response(obj, request):  # 3. 等结果</text>
+<text x="96" y="243" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">            yield response                   # 每收到一片就原样转交给上层</text>
+<text x="96" y="264" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    else:</text>
+<text x="96" y="285" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#6B7280" xml:space="preserve">        # ... 多条请求的分支 ...</text>
+<text x="96" y="319" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#2563EB" font-weight="bold">语法讲解（面向小白）</text>
+<text x="96" y="341" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ 这就是第 4 层 async for 里调用的 generate_request。它做三件事：分词 → 发给调度器 → 等结果并逐片转交。</text>
+<text x="96" y="364" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ _tokenize_one_request：把"你好"这样的文字变成 [104149, 2632] 这样的数字 id——模型只认数字，不认字。</text>
+<text x="96" y="387" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ async for ... yield：从 _wait_one_response 里每收到一片结果，就 yield 给上层的 _generate_chat_stream——一条“接力管道”就这么搭起来了。</text></g>
+<g transform="translate(0,8119)"><line x1="130" y1="0" x2="130" y2="44" stroke="#64748B" stroke-width="3"/><path d="M 122 42 L 138 42 L 130 55 Z" fill="#64748B"/><text x="152" y="34" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14.5" fill="#475569" font-style="italic">内部调用 _send_one_request()</text></g>
+<g transform="translate(0,8175)"><rect x="70" y="0" width="1820" height="285" rx="14" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.5"/>
+<path d="M 70 14 A 14 14 0 0 1 84 0 H 1876 A 14 14 0 0 1 1890 14 V 46 H 70 Z" fill="#2563EB"/>
+<text x="92" y="30" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="20" font-weight="bold" fill="#FFFFFF">18｜_send_one_request</text>
+<text x="1870" y="29" text-anchor="end" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" fill="#E5E7EB">主进程  srt/managers/tokenizer_manager.py L1769</text>
+<text x="96" y="75" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#6B7280">源码（真实代码节选，★ = 关键行，# ... = 省略无关分支）</text>
+<rect x="88" y="78" width="1784" height="113" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+<text x="96" y="96" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">async def _send_one_request(self, tokenized_obj):</text>
+<text x="96" y="117" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    tokenized_obj = wrap_shm_features(tokenized_obj)   # 多模态特征走共享内存</text>
+<text x="96" y="138" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    tokenized_obj.wrap_pickle_fields()                 # 大字段提前序列化</text>
+<text x="96" y="159" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#B91C1C" xml:space="preserve">    self._dispatch_to_scheduler(tokenized_obj)         # ★ 投递</text>
+<text x="96" y="180" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    self._mark_state_dispatched(tokenized_obj.rid)     # 把状态标成“已发出”</text>
+<text x="96" y="214" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#2563EB" font-weight="bold">语法讲解（面向小白）</text>
+<text x="96" y="236" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ wrap_shm_features / wrap_pickle_fields：图片等大块数据不直接塞进消息（太大），而是放进共享内存，消息里只带“地址”；小字段则提前 pickle（Python 的序列化：把对象转成字节流）。</text>
+<text x="96" y="259" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ 投递完立刻把这条请求的状态标成“已发出”——主进程靠状态表跟踪每条请求走到哪了。</text></g>
+<g transform="translate(0,8460)"><line x1="130" y1="0" x2="130" y2="44" stroke="#64748B" stroke-width="3"/><path d="M 122 42 L 138 42 L 130 55 Z" fill="#64748B"/><text x="152" y="34" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14.5" fill="#475569" font-style="italic">内部调用 _dispatch_to_scheduler()</text></g>
+<g transform="translate(0,8516)"><rect x="70" y="0" width="1820" height="222" rx="14" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.5"/>
+<path d="M 70 14 A 14 14 0 0 1 84 0 H 1876 A 14 14 0 0 1 1890 14 V 46 H 70 Z" fill="#2563EB"/>
+<text x="92" y="30" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="20" font-weight="bold" fill="#FFFFFF">19｜_dispatch_to_scheduler</text>
+<text x="1870" y="29" text-anchor="end" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" fill="#E5E7EB">主进程  srt/managers/tokenizer_manager.py L698</text>
+<text x="96" y="75" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#6B7280">源码（真实代码节选，★ = 关键行，# ... = 省略无关分支）</text>
+<rect x="88" y="78" width="1784" height="50" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+<text x="96" y="96" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">def _dispatch_to_scheduler(self, obj: Any) -&gt; None:</text>
+<text x="96" y="117" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    sock_send(self.send_to_scheduler, obj)   # pickle 序列化 → ZMQ PUSH → 调度器进程</text>
+<text x="96" y="151" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#2563EB" font-weight="bold">语法讲解（面向小白）</text>
+<text x="96" y="173" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ sock_send 是工具函数：把对象序列化成字节，通过 PUSH 插座发出去。对面 Scheduler 的 PULL 插座会收到。</text>
+<text x="96" y="196" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ 至此请求“离开”主进程，进入阶段 F（调度器进程）。跨进程传递靠的正是阶段 B 建好的 ipc:// 邮箱。</text></g>
+<g transform="translate(0,8738)"><line x1="130" y1="0" x2="130" y2="44" stroke="#64748B" stroke-width="3"/><path d="M 122 42 L 138 42 L 130 55 Z" fill="#64748B"/><text x="152" y="34" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14.5" fill="#475569" font-style="italic">ZMQ ipc:// 跨进程 → Scheduler 收到</text></g>
+<g transform="translate(0,8810)"><rect x="70" y="0" width="1820" height="62" rx="12" fill="#0F172A"/><text x="96" y="40" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="23" font-weight="bold" fill="#FFFFFF">阶段 F｜调度大脑：Scheduler 从收请求到组批</text><text x="1864" y="39" text-anchor="end" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15" fill="#94A3B8">进程：Scheduler 子进程</text></g>
+<g transform="translate(0,8894)"><rect x="70" y="0" width="1820" height="369" rx="14" fill="#ECFDF5" stroke="#059669" stroke-width="1.5"/>
+<path d="M 70 14 A 14 14 0 0 1 84 0 H 1876 A 14 14 0 0 1 1890 14 V 46 H 70 Z" fill="#059669"/>
+<text x="92" y="30" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="20" font-weight="bold" fill="#FFFFFF">20｜recv_requests / _pull_raw_reqs</text>
+<text x="1870" y="29" text-anchor="end" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" fill="#E5E7EB">Scheduler 子进程  srt/managers/scheduler_components/request_receiver.py L80 / L112</text>
+<text x="96" y="75" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#6B7280">源码（真实代码节选，★ = 关键行，# ... = 省略无关分支）</text>
+<rect x="88" y="78" width="1784" height="197" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+<text x="96" y="96" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">def _pull_raw_reqs(self):</text>
+<text x="96" y="117" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    recv_reqs = []</text>
+<text x="96" y="138" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    while True:                                  # 不停地掏邮箱</text>
+<text x="96" y="159" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        try:</text>
+<text x="96" y="180" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">            recv_req = sock_recv(self.recv_from_tokenizer, zmq.NOBLOCK)  # 非阻塞收</text>
+<text x="96" y="201" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        except zmq.ZMQError:                     # 邮箱空了 → 抛异常</text>
+<text x="96" y="222" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">            break                                #   → 跳出循环</text>
+<text x="96" y="243" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        recv_reqs.append(recv_req)</text>
+<text x="96" y="264" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    return recv_reqs</text>
+<text x="96" y="298" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#059669" font-weight="bold">语法讲解（面向小白）</text>
+<text x="96" y="320" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ zmq.NOBLOCK：非阻塞模式——邮箱里有信就拿，没信立刻抛异常（而不是傻等）。用“异常”当“邮箱空了”的信号，是 ZMQ 编程的惯用法。</text>
+<text x="96" y="343" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ while True + try/except + break：先无限循环，靠异常跳出。这一小段是调度器的“耳朵”，每一轮事件循环都会执行一次。</text></g>
+<g transform="translate(0,9263)"><line x1="130" y1="0" x2="130" y2="44" stroke="#64748B" stroke-width="3"/><path d="M 122 42 L 138 42 L 130 55 Z" fill="#64748B"/><text x="152" y="34" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14.5" fill="#475569" font-style="italic">收到的请求交给 handle_generate_request()</text></g>
+<g transform="translate(0,9319)"><rect x="70" y="0" width="1820" height="369" rx="14" fill="#ECFDF5" stroke="#059669" stroke-width="1.5"/>
+<path d="M 70 14 A 14 14 0 0 1 84 0 H 1876 A 14 14 0 0 1 1890 14 V 46 H 70 Z" fill="#059669"/>
+<text x="92" y="30" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="20" font-weight="bold" fill="#FFFFFF">21｜handle_generate_request</text>
+<text x="1870" y="29" text-anchor="end" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" fill="#E5E7EB">Scheduler 子进程  srt/managers/scheduler.py L2943</text>
+<text x="96" y="75" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#6B7280">源码（真实代码节选，★ = 关键行，# ... = 省略无关分支）</text>
+<rect x="88" y="78" width="1784" height="197" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+<text x="96" y="96" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">def handle_generate_request(self, recv_req):</text>
+<text x="96" y="117" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#6B7280" xml:space="preserve">    # ... 把消息拆包成各个字段 ...</text>
+<text x="96" y="138" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    with ExitStack() as stack:                # 统一管理多个“用完要清理”的资源</text>
+<text x="96" y="159" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        req = self._handle_generate_request(  # 构造 Req 对象（几十个字段）</text>
+<text x="96" y="180" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">            recv_req.rid, recv_req.input_text, recv_req.input_ids, ...)</text>
+<text x="96" y="201" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        if req.is_finished:</text>
+<text x="96" y="222" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">            self.stream_output([req], ...)     # 极短请求可能直接就完了</text>
+<text x="96" y="243" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        else:</text>
+<text x="96" y="264" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#B91C1C" xml:space="preserve">            self._add_request_to_queue(req, recv_req)   # ★ 挂到等待队列</text>
+<text x="96" y="298" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#059669" font-weight="bold">语法讲解（面向小白）</text>
+<text x="96" y="320" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ ExitStack 是“资源管理栈”：可以把任意多个“用完要关闭/释放”的东西压进去，with 块结束时统一清理，不用写一堆嵌套 with。</text>
+<text x="96" y="343" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ Req 是调度器内部“一条请求”的记账对象：token id、输出到哪了、命中了多少缓存……全记在它身上。</text></g>
+<g transform="translate(0,9688)"><line x1="130" y1="0" x2="130" y2="44" stroke="#64748B" stroke-width="3"/><path d="M 122 42 L 138 42 L 130 55 Z" fill="#64748B"/><text x="152" y="34" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14.5" fill="#475569" font-style="italic">调用 _add_request_to_queue()</text></g>
+<g transform="translate(0,9744)"><rect x="70" y="0" width="1820" height="327" rx="14" fill="#ECFDF5" stroke="#059669" stroke-width="1.5"/>
+<path d="M 70 14 A 14 14 0 0 1 84 0 H 1876 A 14 14 0 0 1 1890 14 V 46 H 70 Z" fill="#059669"/>
+<text x="92" y="30" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="20" font-weight="bold" fill="#FFFFFF">22｜_add_request_to_queue</text>
+<text x="1870" y="29" text-anchor="end" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" fill="#E5E7EB">Scheduler 子进程  srt/managers/scheduler.py L3480</text>
+<text x="96" y="75" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#6B7280">源码（真实代码节选，★ = 关键行，# ... = 省略无关分支）</text>
+<rect x="88" y="78" width="1784" height="155" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+<text x="96" y="96" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">def _add_request_to_queue(self, req, recv_req):</text>
+<text x="96" y="117" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#6B7280" xml:space="preserve">    # ... 初始化采样参数等 ...</text>
+<text x="96" y="138" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    if req.is_chunked &lt;= 0:</text>
+<text x="96" y="159" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#6B7280" xml:space="preserve">        # ★ MP 模式关键钩子：入队前先“预取”——去 LMCache 查这条请求的前缀</text>
+<text x="96" y="180" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        self._prefetch_kvcache(req)</text>
+<text x="96" y="201" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#6B7280" xml:space="preserve">        # 非流式且前缀全部命中 → 甚至可以直接返回，不用进模型</text>
+<text x="96" y="222" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#B91C1C" xml:space="preserve">    self.waiting_queue.append(req)         # ★ 挂上等待队列，等组批</text>
+<text x="96" y="256" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#059669" font-weight="bold">语法讲解（面向小白）</text>
+<text x="96" y="278" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ waiting_queue 是一个列表（list），append 就是“排队”。调度器每一轮循环都会从这条队列里挑请求组成一批。</text>
+<text x="96" y="301" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ self._prefetch_kvcache(req) 这一行是 MP 模式的“入口钩子”：普通模式下它直接跳过；开了 --enable-lmcache 时，它会去 LMCache 查询这条请求的前缀在不在远端存储里（图5 的冷路径就从这里展开）。</text></g>
+<g transform="translate(0,10071)"><line x1="130" y1="0" x2="130" y2="44" stroke="#64748B" stroke-width="3"/><path d="M 122 42 L 138 42 L 130 55 Z" fill="#64748B"/><text x="152" y="34" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14.5" fill="#475569" font-style="italic">请求在 waiting_queue 里等待，直到 event_loop_overlap 转到它</text></g>
+<g transform="translate(0,10127)"><rect x="70" y="0" width="1820" height="539" rx="14" fill="#ECFDF5" stroke="#059669" stroke-width="1.5"/>
+<path d="M 70 14 A 14 14 0 0 1 84 0 H 1876 A 14 14 0 0 1 1890 14 V 46 H 70 Z" fill="#059669"/>
+<text x="92" y="30" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="20" font-weight="bold" fill="#FFFFFF">23｜event_loop_overlap</text>
+<text x="1870" y="29" text-anchor="end" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" fill="#E5E7EB">Scheduler 子进程  srt/managers/scheduler.py L2061</text>
+<text x="96" y="75" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#6B7280">源码（真实代码节选，★ = 关键行，# ... = 省略无关分支）</text>
+<rect x="88" y="78" width="1784" height="344" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+<text x="96" y="96" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">def event_loop_overlap(self):</text>
+<text x="96" y="117" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    self.last_batch = None</text>
+<text x="96" y="138" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#B91C1C" xml:space="preserve">    while True:                                    # ★ 永动机</text>
+<text x="96" y="159" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        recv_reqs = self.recv_requests()           # 1. 收新请求</text>
+<text x="96" y="180" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        self.process_input_requests(recv_reqs)     #    分发给处理函数</text>
+<text x="96" y="201" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        batch = self.get_next_batch_to_run()       # 2. 挑一批请求</text>
+<text x="96" y="222" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        if batch:</text>
+<text x="96" y="243" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">            result = self.run_batch(batch)         # 3. 前向计算</text>
+<text x="96" y="264" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">            self.result_queue.append((batch.copy(), result))  # 结果先存队列</text>
+<text x="96" y="285" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">            if self.last_batch is None:            #   （CPU 收尾与 NPU 计算重叠）</text>
+<text x="96" y="306" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">                self.last_batch = batch</text>
+<text x="96" y="327" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        if self.last_batch:</text>
+<text x="96" y="348" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">            tmp_batch, tmp_result = self.result_queue.popleft()  # 4. 处理上一批结果</text>
+<text x="96" y="369" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">            self.process_batch_result(tmp_batch, tmp_result)</text>
+<text x="96" y="390" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">            self.last_batch = None</text>
+<text x="96" y="411" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        self.check_memory()                        # 5. 内存检查</text>
+<text x="96" y="445" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#059669" font-weight="bold">语法讲解（面向小白）</text>
+<text x="96" y="467" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ while True：死循环，这就是 Scheduler 的“心脏”，从启动到停服一直转。每圈五件事：收请求 → 组批 → 前向 → 处理结果 → 检查内存。</text>
+<text x="96" y="490" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ result_queue（deque，两端都能快速进出）实现“重叠”：本圈先把第 3 步的结果压进队列，下一圈才做第 4 步收尾——让 CPU 的收尾工作和 NPU 的计算错开，两边都不闲着。这叫 overlap（重叠）调度。</text>
+<text x="96" y="513" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ popleft() 从队列左端（最早入队）取出，保证先算完的先处理。</text></g>
+<g transform="translate(0,10666)"><line x1="130" y1="0" x2="130" y2="44" stroke="#64748B" stroke-width="3"/><path d="M 122 42 L 138 42 L 130 55 Z" fill="#64748B"/><text x="152" y="34" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14.5" fill="#475569" font-style="italic">get_next_batch_to_run() → get_new_batch_prefill()</text></g>
+<g transform="translate(0,10722)"><rect x="70" y="0" width="1820" height="411" rx="14" fill="#ECFDF5" stroke="#059669" stroke-width="1.5"/>
+<path d="M 70 14 A 14 14 0 0 1 84 0 H 1876 A 14 14 0 0 1 1890 14 V 46 H 70 Z" fill="#059669"/>
+<text x="92" y="30" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="20" font-weight="bold" fill="#FFFFFF">24｜get_new_batch_prefill</text>
+<text x="1870" y="29" text-anchor="end" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" fill="#E5E7EB">Scheduler 子进程  srt/managers/scheduler.py L4052 / L4079</text>
+<text x="96" y="75" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#6B7280">源码（真实代码节选，★ = 关键行，# ... = 省略无关分支）</text>
+<rect x="88" y="78" width="1784" height="239" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+<text x="96" y="96" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">def get_new_batch_prefill(self):</text>
+<text x="96" y="117" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    return self._get_new_batch_prefill_raw(...)</text>
+<text x="96" y="138" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">def _get_new_batch_prefill_raw(self, chunked_req=None):</text>
+<text x="96" y="159" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    running_bs = self.running_batch.batch_size() if self.running_batch else 0</text>
+<text x="96" y="180" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    self.calc_priority(self.waiting_queue)          # 1. 按策略排优先级</text>
+<text x="96" y="201" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    adder = PrefillAdder(..., self.max_running_requests, ...)</text>
+<text x="96" y="222" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    for req in self.waiting_queue:                 # 2. 逐条尝试装入批</text>
+<text x="96" y="243" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        if len(adder.can_run_list) &gt;= adder.new_token_ratio * ...:</text>
+<text x="96" y="264" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">            break</text>
+<text x="96" y="285" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        adder.add_one_req(req, self.chunked_prefill_size)  # 内部会先 match_prefix！</text>
+<text x="96" y="306" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#6B7280" xml:space="preserve">    # ... 装不下的留在队列里，下一圈再试 ...</text>
+<text x="96" y="340" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#059669" font-weight="bold">语法讲解（面向小白）</text>
+<text x="96" y="362" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ PrefillAdder 是“装箱员”：按优先级把等待队列里的请求一条条往批里塞，直到装满（显存/长度预算用完）。</text>
+<text x="96" y="385" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ add_one_req 内部会调用缓存树的 match_prefix（前缀匹配）——看这条请求的开头部分有没有现成 KV。MP 模式的热路径就在这里生效（图5 详解）。</text></g>
+<g transform="translate(0,11133)"><line x1="130" y1="0" x2="130" y2="44" stroke="#64748B" stroke-width="3"/><path d="M 122 42 L 138 42 L 130 55 Z" fill="#64748B"/><text x="152" y="34" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14.5" fill="#475569" font-style="italic">组好批 → 调用 run_batch()</text></g>
+<g transform="translate(0,11189)"><rect x="70" y="0" width="1820" height="367" rx="14" fill="#ECFDF5" stroke="#059669" stroke-width="1.5"/>
+<path d="M 70 14 A 14 14 0 0 1 84 0 H 1876 A 14 14 0 0 1 1890 14 V 46 H 70 Z" fill="#059669"/>
+<text x="92" y="30" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="20" font-weight="bold" fill="#FFFFFF">25｜run_batch</text>
+<text x="1870" y="29" text-anchor="end" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" fill="#E5E7EB">Scheduler 子进程  srt/managers/scheduler.py L4614</text>
+<text x="96" y="75" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#6B7280">源码（真实代码节选，★ = 关键行，# ... = 省略无关分支）</text>
+<rect x="88" y="78" width="1784" height="218" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+<text x="96" y="96" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">def run_batch(self, batch):</text>
+<text x="96" y="117" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    batch.forward_ct = self.forward_ct   # 记个流水号</text>
+<text x="96" y="138" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    self.forward_ct += 1</text>
+<text x="96" y="159" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    skip_attn = batch.is_idle()          # 空批（纯填充）不用算注意力</text>
+<text x="96" y="180" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    if not skip_attn:</text>
+<text x="96" y="201" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#B91C1C" xml:space="preserve">        result = self.tp_worker.forward_batch_generation(  # ★ 真正的前向</text>
+<text x="96" y="222" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">            batch.forward_mode, batch, skip_attn=skip_attn)</text>
+<text x="96" y="243" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    else:</text>
+<text x="96" y="264" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        result = self.tp_worker.forward_batch_generation(...)</text>
+<text x="96" y="285" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    return result</text>
+<text x="96" y="319" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#059669" font-weight="bold">语法讲解（面向小白）</text>
+<text x="96" y="341" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ 组批完成后，调度器把整批请求打包交给 tp_worker 做前向计算。forward_mode 说明这批是“预填充”（一次算很长的新文本）还是“解码”（每条只算 1 个新 token）。</text></g>
+<g transform="translate(0,11556)"><line x1="130" y1="0" x2="130" y2="44" stroke="#64748B" stroke-width="3"/><path d="M 122 42 L 138 42 L 130 55 Z" fill="#64748B"/><text x="152" y="34" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14.5" fill="#475569" font-style="italic">调用 tp_worker.forward_batch_generation()（进入 NPU 侧）</text></g>
+<g transform="translate(0,11628)"><rect x="70" y="0" width="1820" height="62" rx="12" fill="#0F172A"/><text x="96" y="40" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="23" font-weight="bold" fill="#FFFFFF">阶段 G｜前向计算：NPU 上跑模型</text><text x="1864" y="39" text-anchor="end" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15" fill="#94A3B8">进程：Scheduler 子进程（NPU）</text></g>
+<g transform="translate(0,11712)"><rect x="70" y="0" width="1820" height="306" rx="14" fill="#F5F3FF" stroke="#7C3AED" stroke-width="1.5"/>
+<path d="M 70 14 A 14 14 0 0 1 84 0 H 1876 A 14 14 0 0 1 1890 14 V 46 H 70 Z" fill="#7C3AED"/>
+<text x="92" y="30" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="20" font-weight="bold" fill="#FFFFFF">26｜TpModelWorker.forward_batch_generation</text>
+<text x="1870" y="29" text-anchor="end" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" fill="#E5E7EB">Scheduler 子进程  srt/managers/tp_worker.py L622</text>
+<text x="96" y="75" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#6B7280">源码（真实代码节选，★ = 关键行，# ... = 省略无关分支）</text>
+<rect x="88" y="78" width="1784" height="134" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+<text x="96" y="96" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">def forward_batch_generation(self, forward_mode, batch, skip_attn=False):</text>
+<text x="96" y="117" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#6B7280" xml:space="preserve">    # 把“调度用”的批数据翻译成“模型用”的 ForwardBatch（换一种组织方式）</text>
+<text x="96" y="138" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    forward_batch = ForwardBatch.init_new(batch, self.draft_attn_backend)</text>
+<text x="96" y="159" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#6B7280" xml:space="preserve">    # 真正执行模型前向（推理，不算梯度）</text>
+<text x="96" y="180" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    logits_output = self.model_runner.forward(forward_batch)</text>
+<text x="96" y="201" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    return GenerationBatchResult(logits_output=logits_output, ...)</text>
+<text x="96" y="235" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#7C3AED" font-weight="bold">语法讲解（面向小白）</text>
+<text x="96" y="257" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ ScheduleBatch 是“调度视角”的数据（谁在等、排到哪），ForwardBatch 是“模型视角”的数据（token id 矩阵、位置、注意力掩码）。init_new 完成两种视角的翻译。</text>
+<text x="96" y="280" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ 推理模式下只算结果不记梯度（相当于 torch.no_grad），省内存又快。</text></g>
+<g transform="translate(0,12018)"><line x1="130" y1="0" x2="130" y2="44" stroke="#64748B" stroke-width="3"/><path d="M 122 42 L 138 42 L 130 55 Z" fill="#64748B"/><text x="152" y="34" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14.5" fill="#475569" font-style="italic">调用 model_runner.forward → _forward_raw()</text></g>
+<g transform="translate(0,12074)"><rect x="70" y="0" width="1820" height="476" rx="14" fill="#F5F3FF" stroke="#7C3AED" stroke-width="1.5"/>
+<path d="M 70 14 A 14 14 0 0 1 84 0 H 1876 A 14 14 0 0 1 1890 14 V 46 H 70 Z" fill="#7C3AED"/>
+<text x="92" y="30" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="20" font-weight="bold" fill="#FFFFFF">27｜ModelRunner._forward_raw</text>
+<text x="1870" y="29" text-anchor="end" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" fill="#E5E7EB">Scheduler 子进程  srt/model_executor/model_runner.py L1963</text>
+<text x="96" y="75" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#6B7280">源码（真实代码节选，★ = 关键行，# ... = 省略无关分支）</text>
+<rect x="88" y="78" width="1784" height="281" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+<text x="96" y="96" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">def _forward_raw(self, forward_batch):</text>
+<text x="96" y="117" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    prepare = getattr(self.model, "prepare_for_forward", None)  # 没有该属性就得到 None</text>
+<text x="96" y="138" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    if prepare is not None:                       # 有准备函数就先调用</text>
+<text x="96" y="159" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        prepare(forward_batch)</text>
+<text x="96" y="180" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    if self.can_run_graph and forward_batch.can_run():          # and 短路：前假后不算</text>
+<text x="96" y="201" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        if forward_batch.forward_mode.is_decode():</text>
+<text x="96" y="222" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">            return self._forward_graph_decode(forward_batch)    # 解码图模式</text>
+<text x="96" y="243" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        else:</text>
+<text x="96" y="264" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">            return self._forward_graph_prefill(forward_batch)   # 预填充图模式</text>
+<text x="96" y="285" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    elif ...:</text>
+<text x="96" y="306" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        return self.forward_split_prefill(forward_batch)        # 分段预填充</text>
+<text x="96" y="327" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    else:</text>
+<text x="96" y="348" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        return self.forward_eager(forward_batch)                # 普通模式（最直观）</text>
+<text x="96" y="382" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#7C3AED" font-weight="bold">语法讲解（面向小白）</text>
+<text x="96" y="404" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ getattr(对象, "属性名", 默认值)：有这个属性就取值，没有就给默认值 None。这样写可以兼容“有的模型有准备函数、有的没有”。</text>
+<text x="96" y="427" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ and 短路：can_run_graph and ... 中，前半为 False 时后半根本不会被计算，避免在前半不成立时还去调用后半（可能出错）。</text>
+<text x="96" y="450" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ 四条路径最终都是“喂 token、取 logits（每个词的概率分数表）”，只是性能优化程度不同。初学者理解 forward_eager 这条就够了。</text></g>
+<g transform="translate(0,12550)"><line x1="130" y1="0" x2="130" y2="44" stroke="#64748B" stroke-width="3"/><path d="M 122 42 L 138 42 L 130 55 Z" fill="#64748B"/><text x="152" y="34" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14.5" fill="#475569" font-style="italic">拿到 logits → 调用 sample()</text></g>
+<g transform="translate(0,12606)"><rect x="70" y="0" width="1820" height="327" rx="14" fill="#F5F3FF" stroke="#7C3AED" stroke-width="1.5"/>
+<path d="M 70 14 A 14 14 0 0 1 84 0 H 1876 A 14 14 0 0 1 1890 14 V 46 H 70 Z" fill="#7C3AED"/>
+<text x="92" y="30" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="20" font-weight="bold" fill="#FFFFFF">28｜ModelRunner.sample</text>
+<text x="1870" y="29" text-anchor="end" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" fill="#E5E7EB">Scheduler 子进程  srt/model_executor/model_runner.py L2103</text>
+<text x="96" y="75" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#6B7280">源码（真实代码节选，★ = 关键行，# ... = 省略无关分支）</text>
+<rect x="88" y="78" width="1784" height="155" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+<text x="96" y="96" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">def sample(self, logits_output, forward_batch):</text>
+<text x="96" y="117" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    logits = self._preprocess_logits(logits_output, forward_batch)  # 清洗/降温</text>
+<text x="96" y="138" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#6B7280" xml:space="preserve">    # ... 按采样参数 temperature / top_p / 语法约束做预处理 ...</text>
+<text x="96" y="159" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#6B7280" xml:space="preserve">    # softmax：把分数变成“加起来等于 1 的概率”</text>
+<text x="96" y="180" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    probs = torch.softmax(logits / temperature, dim=-1)</text>
+<text x="96" y="201" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    next_token_ids = torch.multinomial(probs, 1)   # 按概率抽一个 token</text>
+<text x="96" y="222" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    return next_token_ids</text>
+<text x="96" y="256" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#7C3AED" font-weight="bold">语法讲解（面向小白）</text>
+<text x="96" y="278" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ logits 是模型输出的“每个候选词的分数”，可正可负。softmax 把它归一化成概率（全部为正、总和为 1）。</text>
+<text x="96" y="301" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ torch.multinomial(probs, 1)：按概率“抽签”抽 1 个——分数高的词被抽中机会大，分数低的也有小概率，这就是生成的“随机性/创造性”。temperature 越小分布越尖锐（越保守）。</text></g>
+<g transform="translate(0,12933)"><line x1="130" y1="0" x2="130" y2="44" stroke="#64748B" stroke-width="3"/><path d="M 122 42 L 138 42 L 130 55 Z" fill="#64748B"/><text x="152" y="34" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14.5" fill="#475569" font-style="italic">采样出的 token → 进入阶段 H（返回链）</text></g>
+<g transform="translate(0,13005)"><rect x="70" y="0" width="1820" height="62" rx="12" fill="#0F172A"/><text x="96" y="40" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="23" font-weight="bold" fill="#FFFFFF">阶段 H｜返回链：结果 → Detokenizer → 主进程 → SSE</text><text x="1864" y="39" text-anchor="end" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15" fill="#94A3B8">进程：Scheduler → Detokenizer → 主进程</text></g>
+<g transform="translate(0,13089)"><rect x="70" y="0" width="1820" height="390" rx="14" fill="#ECFDF5" stroke="#059669" stroke-width="1.5"/>
+<path d="M 70 14 A 14 14 0 0 1 84 0 H 1876 A 14 14 0 0 1 1890 14 V 46 H 70 Z" fill="#059669"/>
+<text x="92" y="30" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="20" font-weight="bold" fill="#FFFFFF">29｜process_batch_result</text>
+<text x="1870" y="29" text-anchor="end" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" fill="#E5E7EB">Scheduler 子进程  srt/managers/scheduler.py L5074</text>
+<text x="96" y="75" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#6B7280">源码（真实代码节选，★ = 关键行，# ... = 省略无关分支）</text>
+<rect x="88" y="78" width="1784" height="218" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+<text x="96" y="96" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">def process_batch_result(self, batch, result):</text>
+<text x="96" y="117" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    if batch.forward_mode.is_decode():</text>
+<text x="96" y="138" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#6B7280" xml:space="preserve">        # 解码：每条请求出了 1 个新 token，逐条记账</text>
+<text x="96" y="159" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        for i, (req, token_id) in enumerate(zip(batch.reqs, result.output_ids)):</text>
+<text x="96" y="180" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">            req.output_ids.append(token_id)       # 把新 token 记到请求上</text>
+<text x="96" y="201" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#6B7280" xml:space="preserve">            # ... 检查是否命中停止条件 ...</text>
+<text x="96" y="222" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    else:</text>
+<text x="96" y="243" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        self.process_prefill_batch_result(batch, result)   # 预填充分支</text>
+<text x="96" y="264" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#6B7280" xml:space="preserve">    # ★ 把本批的 token id 通过 ZMQ 发给 Detokenizer 进程</text>
+<text x="96" y="285" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    self.stream_output(batch)</text>
+<text x="96" y="319" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#059669" font-weight="bold">语法讲解（面向小白）</text>
+<text x="96" y="341" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ zip(列表1, 列表2)：把两个列表“拉链式”配对，循环里同时拿到请求和它刚生成的 token。</text>
+<text x="96" y="364" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ stream_output：Scheduler 不自己翻译文字，把 token id 打包发给 Detokenizer 进程——各进程各司其职。</text></g>
+<g transform="translate(0,13479)"><line x1="130" y1="0" x2="130" y2="44" stroke="#64748B" stroke-width="3"/><path d="M 122 42 L 138 42 L 130 55 Z" fill="#64748B"/><text x="152" y="34" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14.5" fill="#475569" font-style="italic">ZMQ → Detokenizer 进程</text></g>
+<g transform="translate(0,13535)"><rect x="70" y="0" width="1820" height="241" rx="14" fill="#FFF7ED" stroke="#D97706" stroke-width="1.5"/>
+<path d="M 70 14 A 14 14 0 0 1 84 0 H 1876 A 14 14 0 0 1 1890 14 V 46 H 70 Z" fill="#D97706"/>
+<text x="92" y="30" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="20" font-weight="bold" fill="#FFFFFF">30｜DetokenizerManager.event_loop</text>
+<text x="1870" y="29" text-anchor="end" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" fill="#E5E7EB">Detokenizer 子进程  srt/managers/detokenizer_manager.py L184</text>
+<text x="96" y="75" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#6B7280">源码（真实代码节选，★ = 关键行，# ... = 省略无关分支）</text>
+<rect x="88" y="78" width="1784" height="92" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+<text x="96" y="96" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">def event_loop(self):</text>
+<text x="96" y="117" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    while True:                                   # Detokenizer 的心脏</text>
+<text x="96" y="138" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        recv_obj = sock_recv(self.recv_from_scheduler)   # 阻塞等 Scheduler 的消息</text>
+<text x="96" y="159" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        self.handle_batch_token_id_out(recv_obj)         # 收到就翻译</text>
+<text x="96" y="193" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#D97706" font-weight="bold">语法讲解（面向小白）</text>
+<text x="96" y="215" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ 只有两行的死循环：等消息 → 处理消息。和 Scheduler 的“忙循环”不同，这里 sock_recv 是阻塞的——没消息就睡觉，不浪费 CPU。</text></g>
+<g transform="translate(0,13776)"><line x1="130" y1="0" x2="130" y2="44" stroke="#64748B" stroke-width="3"/><path d="M 122 42 L 138 42 L 130 55 Z" fill="#64748B"/><text x="152" y="34" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14.5" fill="#475569" font-style="italic">调用 handle_batch_token_id_out()</text></g>
+<g transform="translate(0,13832)"><rect x="70" y="0" width="1820" height="346" rx="14" fill="#FFF7ED" stroke="#D97706" stroke-width="1.5"/>
+<path d="M 70 14 A 14 14 0 0 1 84 0 H 1876 A 14 14 0 0 1 1890 14 V 46 H 70 Z" fill="#D97706"/>
+<text x="92" y="30" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="20" font-weight="bold" fill="#FFFFFF">31｜handle_batch_token_id_out</text>
+<text x="1870" y="29" text-anchor="end" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" fill="#E5E7EB">Detokenizer 子进程  srt/managers/detokenizer_manager.py L450</text>
+<text x="96" y="75" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#6B7280">源码（真实代码节选，★ = 关键行，# ... = 省略无关分支）</text>
+<rect x="88" y="78" width="1784" height="197" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+<text x="96" y="96" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">def handle_batch_token_id_out(self, recv_obj):</text>
+<text x="96" y="117" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    output = self._decode_batch_token_id_output(</text>
+<text x="96" y="138" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        recv_obj.batch_token_ids, recv_obj.read_offsets,</text>
+<text x="96" y="159" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        recv_obj.surr_offsets, recv_obj.decode_statuses)</text>
+<text x="96" y="180" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    send_obj = BatchStrOutput(</text>
+<text x="96" y="201" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        rids=recv_obj.rrids,</text>
+<text x="96" y="222" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        output_str=output.output_str,          # 翻译好的增量文字</text>
+<text x="96" y="243" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        meta_info=recv_obj.meta_info, ...)</text>
+<text x="96" y="264" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#B91C1C" xml:space="preserve">    send_to_tokenizer.send_pyobj(send_obj)     # ★ 发回主进程</text>
+<text x="96" y="298" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#D97706" font-weight="bold">语法讲解（面向小白）</text>
+<text x="96" y="320" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ read_offsets / surr_offsets 是“防乱码双保险”：UTF-8 里一个汉字占 2~4 个字节，可能被切在两个 token 的交界处；这两个偏移量记录“读到哪里、替身从哪里开始”，保证拼出来的字不缺笔画。</text></g>
+<g transform="translate(0,14178)"><line x1="130" y1="0" x2="130" y2="44" stroke="#64748B" stroke-width="3"/><path d="M 122 42 L 138 42 L 130 55 Z" fill="#64748B"/><text x="152" y="34" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14.5" fill="#475569" font-style="italic">内部调用 _decode_batch_token_id_output()</text></g>
+<g transform="translate(0,14234)"><rect x="70" y="0" width="1820" height="369" rx="14" fill="#FFF7ED" stroke="#D97706" stroke-width="1.5"/>
+<path d="M 70 14 A 14 14 0 0 1 84 0 H 1876 A 14 14 0 0 1 1890 14 V 46 H 70 Z" fill="#D97706"/>
+<text x="92" y="30" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="20" font-weight="bold" fill="#FFFFFF">32｜_decode_batch_token_id_output</text>
+<text x="1870" y="29" text-anchor="end" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" fill="#E5E7EB">Detokenizer 子进程  srt/managers/detokenizer_manager.py L310</text>
+<text x="96" y="75" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#6B7280">源码（真实代码节选，★ = 关键行，# ... = 省略无关分支）</text>
+<rect x="88" y="78" width="1784" height="197" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+<text x="96" y="96" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">def _decode_batch_token_id_output(self, batch_token_ids,</text>
+<text x="96" y="117" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">                                 read_offsets, surr_offsets, decode_statuses):</text>
+<text x="96" y="138" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#6B7280" xml:space="preserve">    # surr 区：替身缓冲区——新 token 的字节先拼到这里</text>
+<text x="96" y="159" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#6B7280" xml:space="preserve">    # read 区：完整字符区——凑齐完整字符才搬过去，保证不输出半个字</text>
+<text x="96" y="180" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    output_str = []</text>
+<text x="96" y="201" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    for i in range(len(batch_token_ids)):</text>
+<text x="96" y="222" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        new_tokens = batch_token_ids[i][read_offsets[i]:]   # 切片：只看没翻译过的新 token</text>
+<text x="96" y="243" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#6B7280" xml:space="preserve">        # ... 解码、维护两个偏移量 ...</text>
+<text x="96" y="264" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        output_str.append(decode_statuses[i].read_text)</text>
+<text x="96" y="298" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#D97706" font-weight="bold">语法讲解（面向小白）</text>
+<text x="96" y="320" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ 切片 [a:] 表示“从下标 a 取到最后”，只翻译上次没翻译过的新 token，旧的不重复劳动（增量解码）。</text>
+<text x="96" y="343" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ 这套“surr/read 双区”逻辑是流式输出不乱码的关键：字节流凑齐一个完整 UTF-8 字符才输出，半个字符先攒着。</text></g>
+<g transform="translate(0,14603)"><line x1="130" y1="0" x2="130" y2="44" stroke="#64748B" stroke-width="3"/><path d="M 122 42 L 138 42 L 130 55 Z" fill="#64748B"/><text x="152" y="34" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14.5" fill="#475569" font-style="italic">翻译好的文字 → ZMQ 发回主进程</text></g>
+<g transform="translate(0,14659)"><rect x="70" y="0" width="1820" height="264" rx="14" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.5"/>
+<path d="M 70 14 A 14 14 0 0 1 84 0 H 1876 A 14 14 0 0 1 1890 14 V 46 H 70 Z" fill="#2563EB"/>
+<text x="92" y="30" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="20" font-weight="bold" fill="#FFFFFF">33｜TokenizerManager.handle_loop</text>
+<text x="1870" y="29" text-anchor="end" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" fill="#E5E7EB">主进程  srt/managers/tokenizer_manager.py L2465</text>
+<text x="96" y="75" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#6B7280">源码（真实代码节选，★ = 关键行，# ... = 省略无关分支）</text>
+<rect x="88" y="78" width="1784" height="92" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+<text x="96" y="96" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">async def handle_loop(self):</text>
+<text x="96" y="117" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    while True:                                   # 主进程的“收件箱”循环</text>
+<text x="96" y="138" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        recv_obj = await async_sock_recv(self.recv_from_detokenizer)</text>
+<text x="96" y="159" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        self._handle_batch_output(recv_obj)       # 按 rid 分发回对应的请求</text>
+<text x="96" y="193" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#2563EB" font-weight="bold">语法讲解（面向小白）</text>
+<text x="96" y="215" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ async_sock_recv：异步收消息，等消息时不堵住事件循环（主进程还要同时应付别的 HTTP 请求）。</text>
+<text x="96" y="238" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ 每条请求在 generate_request 里登记过 rid（请求编号），这里就是按 rid 把结果“物归原主”。</text></g>
+<g transform="translate(0,14923)"><line x1="130" y1="0" x2="130" y2="44" stroke="#64748B" stroke-width="3"/><path d="M 122 42 L 138 42 L 130 55 Z" fill="#64748B"/><text x="152" y="34" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14.5" fill="#475569" font-style="italic">调用 _handle_batch_output()</text></g>
+<g transform="translate(0,14979)"><rect x="70" y="0" width="1820" height="390" rx="14" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.5"/>
+<path d="M 70 14 A 14 14 0 0 1 84 0 H 1876 A 14 14 0 0 1 1890 14 V 46 H 70 Z" fill="#2563EB"/>
+<text x="92" y="30" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="20" font-weight="bold" fill="#FFFFFF">34｜_handle_batch_output</text>
+<text x="1870" y="29" text-anchor="end" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" fill="#E5E7EB">主进程  srt/managers/tokenizer_manager.py L2480</text>
+<text x="96" y="75" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#6B7280">源码（真实代码节选，★ = 关键行，# ... = 省略无关分支）</text>
+<rect x="88" y="78" width="1784" height="218" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+<text x="96" y="96" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">def _handle_batch_output(self, recv_obj):</text>
+<text x="96" y="117" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">    for i, rid in enumerate(recv_obj.rids):      # 逐条处理本批结果</text>
+<text x="96" y="138" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        state = self.rid_to_state.get(rid)       # 按 rid 找到这条请求的登记信息</text>
+<text x="96" y="159" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        if state is None:</text>
+<text x="96" y="180" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">            continue</text>
+<text x="96" y="201" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">        meta_info = {"finish_reason": ..., "prompt_tokens": ...,</text>
+<text x="96" y="222" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">                     "completion_tokens": ...,</text>
+<text x="96" y="243" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">                     "cached_tokens": recv_obj.meta_info[i].get("cached_tokens", 0)}</text>
+<text x="96" y="264" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#B91C1C" xml:space="preserve">        state.out_list.append(OutputBackendProcessor(  # ★ 结果挂到请求的输出队列</text>
+<text x="96" y="285" font-family="Consolas, 'Courier New', 'Microsoft YaHei', monospace" font-size="15" fill="#111827" xml:space="preserve">            output_str=recv_obj.output_str[i], meta_info=meta_info))</text>
+<text x="96" y="319" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#2563EB" font-weight="bold">语法讲解（面向小白）</text>
+<text x="96" y="341" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ enumerate(列表)：循环里同时拿到“下标 i”和“元素 rid”。</text>
+<text x="96" y="364" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15.5" fill="#1F2937" xml:space="preserve">◆ 结果被挂到 state.out_list 后，阶段 E 里卡在 async for _wait_one_response 的 generate_request 立刻被唤醒，把这片结果 yield 上去——再经第 4 层 → 第 3 层 → StreamingResponse → 网线，curl 屏幕上就多了一段文字。</text></g>
+<g transform="translate(0,15369)"><line x1="130" y1="0" x2="130" y2="44" stroke="#64748B" stroke-width="3"/><path d="M 122 42 L 138 42 L 130 55 Z" fill="#64748B"/><text x="152" y="34" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14.5" fill="#475569" font-style="italic">结果沿原路“逆流而上”回到 SSE 流</text></g>
+<g transform="translate(0,15425)"><rect x="70" y="0" width="1820" height="178" rx="14" fill="#ECFEFF" stroke="#0891B2" stroke-width="1.5"/>
+<text x="94" y="30" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="19" font-weight="bold" fill="#0891B2">闭环总结：一条请求的完整旅程</text>
+<text x="98" y="60" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="16" fill="#1F2937" xml:space="preserve">curl 发 POST /v1/chat/completions → 第1层路由（openai_v1_chat_completions）→ 第2层 handle_request（校验+转格式）→ 第3层 _handle_streaming_request（先取第一块再回 200，SSE 通道搭好）→ 第4层 _generate_chat_st</text>
+<text x="98" y="84" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="16" fill="#1F2937" xml:space="preserve">ream（async for 逐片取）→ 第5层 generate_request（分词）→ _send_one_request → ZMQ PUSH → [Scheduler 进程] recv_requests → 入 waiting_queue（MP 钩子 _prefetch_kvcache）→ event_loop_overlap 组批 → run_batc</text>
+<text x="98" y="108" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="16" fill="#1F2937" xml:space="preserve">h → NPU 前向 + 采样 → process_batch_result → ZMQ → [Detokenizer 进程] 翻译成文字 → ZMQ → [主进程] handle_loop → _handle_batch_output → 逆流回到 SSE → curl 打印。每生成一个 token 就走一遍“返回小循环”，直到出</text>
+<text x="98" y="132" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="16" fill="#1F2937" xml:space="preserve">现结束符，最后一帧 data: [DONE]。</text></g>
+<g transform="translate(0,15603)"><line x1="130" y1="0" x2="130" y2="44" stroke="#64748B" stroke-width="3"/><path d="M 122 42 L 138 42 L 130 55 Z" fill="#64748B"/><text x="152" y="34" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14.5" fill="#475569" font-style="italic">调用</text></g></svg>
